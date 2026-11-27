@@ -51,6 +51,11 @@ REQUIRED_SOURCES = [
     "src/shared/CMOShared.cs",
     "src/shared/CMOSharedTest.cs",
     "src/shared/MapLabelRenderer.cs",
+    "src/shared/MapLabelCache.cs",
+    "src/shared/MapLabelOriginalCache.cs",
+    "scripts/reviewed_map.py",
+    "dict/placenames/reviewed_map.json",
+    "dict/placenames/reviewed_map_evidence.json",
     "scripts/build.sh",
     "scripts/build.ps1",
     "scripts/localize_html_files.py",
@@ -548,6 +553,7 @@ def main(argv: list[str] | None = None) -> int:
     VA.gate_scenario_meta()
     VA.gate_briefings()
     VA.gate_placenames()
+    VA.gate_reviewed_map()
     VA.gate_db_templates()
     VA.gate_no_secrets()
     VA.gate_readme_downloads()

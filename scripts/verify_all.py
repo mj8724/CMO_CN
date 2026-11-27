@@ -164,6 +164,17 @@ def gate_placenames() -> None:
         summaries.append(f"Regions {region_summary.get('matched', 0)}/{region_summary.get('source_entries', 0)} places")
     record("placenames", not errors, "; ".join(summaries + errors[:6]))
 
+def gate_reviewed_map() -> None:
+    from reviewed_map import verify_dictionary
+
+    try:
+        labels, symbols = verify_dictionary(ROOT)
+    except (ValueError, KeyError, OSError) as error:
+        record("reviewed map", False, str(error))
+        return
+    record("reviewed map", True, f"{labels} labels, {symbols} symbols")
+
+
 def gate_hotkeys() -> None:
     """快捷键窗口正文（R91）：整段译文与实机采集原文逐行对齐，词典产物一致。"""
     from verify_hotkeys_ui import collect_problems
@@ -313,7 +324,7 @@ def gate_routing() -> None:
 
 def main() -> int:
     for g in (gate_dictionary, gate_menu, gate_engine_parse,
-              gate_scenario_meta, gate_briefings, gate_placenames, gate_hotkeys,
+              gate_scenario_meta, gate_briefings, gate_placenames, gate_reviewed_map, gate_hotkeys,
               gate_db_templates, gate_version, gate_no_secrets,
               gate_routing, gate_repository):
         try:

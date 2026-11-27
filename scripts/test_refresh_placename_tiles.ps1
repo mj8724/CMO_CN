@@ -68,6 +68,11 @@ $existingLibraries = @()
 if (Test-Path -LiteralPath $rendererBuild) {
     $existingLibraries = @(Get-ChildItem -LiteralPath $rendererBuild -Filter PlacenameTileRenderer.dll -Recurse | ForEach-Object FullName)
 }
+$userPngs = @((Join-Path $normal.Cache 'my-note.png'), (Join-Path $normal.Cache 'screenshots\context\view.png'))
+foreach ($path in $userPngs) {
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path)) | Out-Null
+    [IO.File]::WriteAllBytes($path, $pngBytes)
+}
 $result = Refresh $normal
 if (-not $CounterLibrary) {
     $createdLibraries = @(Get-ChildItem -LiteralPath $rendererBuild -Filter PlacenameTileRenderer.dll -Recurse |
@@ -76,6 +81,9 @@ if (-not $CounterLibrary) {
     $CounterLibrary = $createdLibraries[0].FullName
 }
 Check ($result.Code -eq 0 -and $result.Text.Contains('refreshed 1 PNG')) 'normal PNG refresh reports a counted save'
+foreach ($path in $userPngs) {
+    Check ([Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) -eq [Convert]::ToBase64String($pngBytes)) 'non-tile PNG survives normal refresh byte for byte'
+}
 Add-Type -AssemblyName System.Drawing
 $bitmap = [Drawing.Bitmap]::new($normal.Tile)
 try { Check ($bitmap.Width -eq 256 -and $bitmap.Height -eq 256) 'real renderer replaced tiny PNG with 256x256 labels' }
@@ -143,6 +151,11 @@ foreach ($kind in @('missing', 'empty')) {
     Check ($result.Code -eq 0 -and $result.Text.Contains('nothing to refresh')) "$kind cache skips compiler"
     Check (-not [IO.Directory]::Exists($fixture.Cache + '.orig')) "$kind cache creates no backup"
 }
+$onlyUser = Fixture 'only-user-png' -NoTile
+[IO.File]::WriteAllBytes((Join-Path $onlyUser.Cache 'my-note.png'), $pngBytes)
+$result = Refresh $onlyUser -MissingCompiler
+Check ($result.Code -eq 0 -and $result.Text.Contains('nothing to refresh') -and
+    -not [IO.Directory]::Exists($onlyUser.Cache + '.orig')) 'user PNG alone skips compilation and backup'
 foreach ($relative in @('7\109\128.png', '7\109\bad.png')) {
     $fixture = Fixture ('invalid-' + $script:checks) $relative
     $result = Refresh $fixture

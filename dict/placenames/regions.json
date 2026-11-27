@@ -15112,12 +15112,12 @@
   "lat": -8.3412,
   "lon": 115.179,
   "min_zoom": 4.6,
-  "zh": "巴厘岛",
+  "zh": "巴厘省",
   "type": "Province",
   "region": "IDN",
-  "source": "https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/",
-  "source_type": "natural_earth_name_zh",
-  "note": "省/州级标签：中文取 Natural Earth 官方 name_zh，锚点取同一记录的 label 点（latitude/longitude）；min_zoom 沿用上游建议值，与原版 Stamen 标签层的出现层级对齐。"
+  "source": "https://denpasar.china-consulate.gov.cn/lsfw/lqhfhslglj/lqhf_1/202412/t20241219_11505026.htm",
+  "source_type": "official_chinese_name_correction",
+  "note": "ID-BA 为省级行政区，采用中国驻登巴萨总领事馆列出的省名。坐标和缩放取 Natural Earth。"
  },
  {
   "name": "Bangka-Belitung",
@@ -29320,12 +29320,12 @@
   "lat": 52.4268,
   "lon": 82.8667,
   "min_zoom": 4.7,
-  "zh": "阿尔泰共和国",
+  "zh": "阿尔泰边疆区",
   "type": "Territory",
   "region": "RUS",
-  "source": "https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/",
-  "source_type": "natural_earth_name_zh",
-  "note": "省/州级标签：中文取 Natural Earth 官方 name_zh，锚点取同一记录的 label 点（latitude/longitude）；min_zoom 沿用上游建议值，与原版 Stamen 标签层的出现层级对齐。"
+  "source": "https://ru.china-embassy.gov.cn/lsfw/zytz_142816/202609/t20260930_12034482.htm",
+  "source_type": "official_chinese_name_correction",
+  "note": "RU-ALT（Altayskiy Kray）采用中国驻俄罗斯大使馆用名；相邻的 RU-AL 为阿尔泰共和国。坐标和缩放取 Natural Earth。"
  },
  {
   "name": "Amur",

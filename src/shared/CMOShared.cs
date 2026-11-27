@@ -399,6 +399,139 @@ namespace CMOShared
         }
     }
 
+    // One-way bridge from previously installed PR map tiles. R88 itself reads only the dictionary.
+    internal sealed class LegacyMapTransition : IDisposable
+    {
+        private const string DataName = "ChineseMapTiles.dat";
+        private readonly string cache;
+        private readonly Dictionary<string, string> markers = new Dictionary<string, string>();
+        private IDisposable guard;
+        internal string DataPath { get; private set; }
+        internal string DataSha256 { get; private set; }
+        internal bool OwnsData { get { return DataSha256 != null; } }
+
+        private LegacyMapTransition(string game)
+        {
+            cache = MapLabelOriginalCache.DirectoryFor(game);
+            DataPath = Path.Combine(Path.GetFullPath(game), DataName);
+        }
+
+        private void Enter() { guard = MapLabelOriginalCache.Lock(cache); }
+
+        public void Dispose()
+        {
+            if (guard == null) return;
+            guard.Dispose();
+            guard = null;
+        }
+
+        // Official PR #8 DATs also shipped in the manual deployment bundle, which did not create a manifest.
+        private static bool PublishedData(string path, string hash)
+        {
+            long size = new FileInfo(path).Length;
+            return (size == 34982424 && MapLabelOriginalCache.Same(hash, "6f602bcf03ef527901160859e622be60823acd1ee04a48d0f8d2d0980ebb5c6b")) ||
+                   (size == 27779190 && MapLabelOriginalCache.Same(hash, "70d8b15695685233b0e4f531898167e2566ae851367cd51b40f4c524493af19e"));
+        }
+
+        // The old marker stores the payload digest, while the installation manifest stores the whole file digest.
+        private static string PayloadHash(string path)
+        {
+            using (var stream = File.OpenRead(path))
+            using (var reader = new BinaryReader(stream, Encoding.UTF8))
+            {
+                if (stream.Length < 77) return null;
+                string magic = Encoding.ASCII.GetString(reader.ReadBytes(8));
+                if ((magic != "CMOTIL01" && magic != "CMOTIL02") || reader.ReadByte() != 64) return null;
+                string expected = Encoding.ASCII.GetString(reader.ReadBytes(64));
+                if (!MapLabelOriginalCache.Digest(expected)) return null;
+                using (var sha = SHA256.Create())
+                    return MapLabelOriginalCache.Same(expected, BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "")) ? expected : null;
+            }
+        }
+
+        // Null signals an ordinary two-file installation. Existing files with unrelated names or bytes are preserved.
+        internal static LegacyMapTransition Open(string gamePath)
+        {
+            var plan = new LegacyMapTransition(gamePath);
+            string marker = Path.Combine(plan.cache,MapLabelOriginalCache.OldTilesMarker), receipt = Path.Combine(plan.cache,MapLabelOriginalCache.OldRenderMarker);
+            if (!File.Exists(plan.DataPath) && !File.Exists(marker) && !File.Exists(receipt)) return null;
+            plan.Enter();
+            try
+            {
+                MapLabelOriginalCache.Plain(plan.DataPath); MapLabelOriginalCache.Plain(marker); MapLabelOriginalCache.Plain(receipt);
+                string recorded;
+                var manifest = InstallManifest.Read(gamePath);
+                bool tracked = manifest != null && !MapLabelOriginalCache.Same(manifest.Source, "adopted") && manifest.Files.TryGetValue(DataName,out recorded);
+                string marked = File.Exists(marker) && new FileInfo(marker).Length <= 68 ? File.ReadAllText(marker).Trim() : null;
+                bool validMarker = MapLabelOriginalCache.Digest(marked);
+                var oldReceipt = MapLabelOriginalCache.ReadOldReceipt(receipt);
+                if (File.Exists(plan.DataPath))
+                {
+                    string fileHash = InstallManifest.Sha256OfFile(plan.DataPath);
+                    if (tracked && !MapLabelOriginalCache.Same(manifest.Files[DataName],fileHash))
+                        throw new IOException("先前安装的地图文件已有改动，已保留：" + plan.DataPath);
+                    if (tracked || PublishedData(plan.DataPath,fileHash) || (validMarker && MapLabelOriginalCache.Same(marked,PayloadHash(plan.DataPath))))
+                        plan.DataSha256 = fileHash;
+                }
+                if (!tracked && !plan.OwnsData && !(validMarker && oldReceipt != null))
+                {
+                    plan.Dispose();
+                    return null;
+                }
+                if (validMarker) plan.markers[marker] = InstallManifest.Sha256OfFile(marker);
+                if (oldReceipt != null) plan.markers[receipt] = InstallManifest.Sha256OfFile(receipt);
+                return plan;
+            }
+            catch { plan.Dispose(); throw; }
+        }
+
+        internal void RemoveCacheMarkers()
+        {
+            foreach (var marker in markers)
+            {
+                MapLabelOriginalCache.Plain(marker.Key);
+                if (File.Exists(marker.Key) && MapLabelOriginalCache.Same(InstallManifest.Sha256OfFile(marker.Key),marker.Value))
+                    File.Delete(marker.Key);
+            }
+        }
+
+        internal void RemoveCacheMarkersAfterRollback()
+        {
+            Enter();
+            try { RemoveCacheMarkers(); } finally { Dispose(); }
+        }
+
+        internal void Commit()
+        {
+            if (OwnsData && File.Exists(DataPath))
+            {
+                MapLabelOriginalCache.Plain(DataPath);
+                if (!MapLabelOriginalCache.Same(InstallManifest.Sha256OfFile(DataPath), DataSha256))
+                    throw new IOException("迁移过程中地图文件已改变，已保留：" + DataPath);
+                File.Delete(DataPath);
+            }
+            RemoveCacheMarkers();
+        }
+
+        internal static void RequireGameStopped(string gamePath)
+        {
+            string target = Path.GetFullPath(Path.Combine(gamePath, "Command.exe"));
+            foreach (var process in Process.GetProcessesByName("Command"))
+            {
+                using (process)
+                {
+                    try
+                    {
+                        if (MapLabelOriginalCache.Same(process.MainModule.FileName,target))
+                            throw new IOException("请先关闭当前游戏，再迁移旧地图缓存。");
+                    }
+                    catch (InvalidOperationException) { } // It exited during enumeration.
+                }
+            }
+        }
+
+    }
+
     public enum ManifestState { NotInstalled, Ok, Modified }
 
     /// <summary>安装清单：游戏目录级「部署实证」，是「装了什么版本」的唯一真相。</summary>
@@ -966,30 +1099,119 @@ namespace CMOShared
                 return false;
             }
 
-            stopProcesses();
+            const string mapName = "ChineseMapTiles.dat";
+            string map = Path.Combine(gamePath, mapName);
+            string held = map + ".rollback";
+            LegacyMapTransition legacy = null;
+            string savedManifest = null, targetMapHash = null;
+            bool moved = false, installed = false;
+            try
+            {
+                string[] resources = PackageAssets.EmbeddedResourceNames(pkg);
+                if (resources.Length == 0)
+                    throw new IOException("无法读取回退安装包资源: " + pkg);
+                if (Array.IndexOf(resources, "MAP_TILES") >= 0)
+                {
+                    targetMapHash = PackageAssets.EmbeddedSha256(pkg, "MAP_TILES");
+                    if (targetMapHash == null) throw new IOException("无法核验旧包内嵌地图: " + pkg);
+                }
+                else
+                {
+                    // 旧 PR 的离线旁置资产按安装器本身的 SHA 绑定；目录内其他版本的地图不参与。
+                    string sidecar = pkg + "." + InstallManifest.Sha256OfFile(pkg) + ".map.dat";
+                    if (File.Exists(sidecar)) targetMapHash = InstallManifest.Sha256OfFile(sidecar);
+                }
 
-            string args = "--install \"" + gamePath + "\" --silent";
-            int code = RunProcess(pkg, args, 600000);
-            if (code != 0)
-            {
-                error = "运行安装包失败（退出码 " + code + "）: " + pkg;
-                CmoLog.Error(error);
-                return false;
-            }
+                stopProcesses();
+                legacy = LegacyMapTransition.Open(gamePath);
+                using (legacy)
+                {
+                    if (File.Exists(held) || Directory.Exists(held))
+                        throw new IOException("已有未完成回退的暂存文件，请先核对: " + held);
+                    if (legacy != null && legacy.OwnsData)
+                    {
+                        string manifest = CmoPaths.ManifestPath(gamePath);
+                        if (File.Exists(manifest)) savedManifest = File.ReadAllText(manifest, Encoding.UTF8);
+                        File.Move(legacy.DataPath, held);
+                        moved = true;
+                        RequireUnchangedMap(held, legacy.DataSha256);
+                    }
+                    else if (File.Exists(map))
+                    {
+                        InstallManifest previous = InstallManifest.Read(gamePath);
+                        if (targetMapHash != null || (previous != null && previous.Files.ContainsKey(mapName)))
+                            throw new IOException("现有同名文件无法确认归属，已保留: " + map);
+                    }
+                }
 
-            Dictionary<string, string> files = InstallManifest.HashEngineFiles(gamePath);
-            if (!PackageAssets.VerifyEngineFiles(pkg, files, out error))
-            {
-                CmoLog.Error(error);
-                return false;
+                // 子安装器也可能进入地图迁移或刷新缓存，不能跨进程持有旧缓存互斥。
+                int code = RunProcess(pkg, "--install \"" + gamePath + "\" --silent", 600000);
+                if (code != 0) throw new IOException("运行安装包失败（退出码 " + code + "）: " + pkg);
+                Dictionary<string, string> files = InstallManifest.HashEngineFiles(gamePath);
+                if (!PackageAssets.VerifyEngineFiles(pkg, files, out error)) throw new IOException(error);
+                if (targetMapHash != null)
+                {
+                    if (!SameMap(map, targetMapHash)) throw new IOException("部署的旧版地图与目标安装包不符: " + map);
+                    files[mapName] = targetMapHash;
+                }
+                else if (moved && File.Exists(map))
+                    throw new IOException("回退过程中出现新的同名文件，已保留: " + map);
+                if (!InstallManifest.Write(gamePath, targetVersion, pkg, files))
+                    throw new IOException("回退已部署，但无法登记安装清单。");
+                installed = true;
+                if (targetMapHash == null && legacy != null) legacy.RemoveCacheMarkersAfterRollback();
+                if (moved)
+                {
+                    RequireUnchangedMap(held, legacy.DataSha256);
+                    File.Delete(held);
+                }
+                CmoLog.Info("已回退到 v" + targetVersion + "（" + pkg + "）");
+                return true;
             }
-            if (!InstallManifest.Write(gamePath, targetVersion, pkg, files))
+            catch (TimeoutException ex)
             {
-                error = "回退成功但写入安装清单失败，请重新安装以修复状态。";
-                return false;
+                // 超时后仍在运行的子进程可能继续写文件，此时保留原件，不与子进程竞争还原。
+                error = ex.Message + (moved ? " 原地图暂存于: " + held : "");
             }
-            CmoLog.Info("已回退到 v" + targetVersion + "（" + pkg + "）");
-            return true;
+            catch (Exception ex)
+            {
+                error = "回退失败: " + ex.Message;
+                if (moved && !installed)
+                {
+                    try
+                    {
+                        RequireUnchangedMap(held, legacy.DataSha256);
+                        if (File.Exists(map) && targetMapHash != null && SameMap(map, targetMapHash))
+                            File.Replace(held, map, null);
+                        else File.Move(held, map); // 后来出现的未知文件不会被覆盖。
+                        if (savedManifest != null)
+                            AtomicFile.WriteText(CmoPaths.ManifestPath(gamePath), savedManifest);
+                        else
+                        {
+                            // 绿色旧版可能没有清单。只撤销这次子安装器刚登记的目标版本。
+                            var child = InstallManifest.Read(gamePath);
+                            if (child != null && string.Equals(child.Source, pkg, StringComparison.OrdinalIgnoreCase)
+                                && string.Equals(child.Version, pkgVer, StringComparison.OrdinalIgnoreCase))
+                                File.Delete(CmoPaths.ManifestPath(gamePath));
+                        }
+                    }
+                    catch (Exception restoreError) { error += " 还原失败: " + restoreError.Message; }
+                }
+                if (moved && File.Exists(held)) error += " 原地图暂存于: " + held;
+            }
+            CmoLog.Error(error);
+            return false;
+        }
+
+        private static void RequireUnchangedMap(string path, string hash)
+        {
+            if (!SameMap(path, hash)) throw new IOException("暂存地图与迁移前的摘要不符: " + path);
+        }
+
+        private static bool SameMap(string path, string hash)
+        {
+            return File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0
+                && string.Equals(InstallManifest.Sha256OfFile(path), hash, StringComparison.OrdinalIgnoreCase);
         }
 
         public static void KillProcesses()
@@ -1044,13 +1266,15 @@ namespace CMOShared
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.WorkingDirectory = Path.GetDirectoryName(exe);
-            Process p = Process.Start(psi);
-            if (!p.WaitForExit(timeoutMs))
+            using (Process p = Process.Start(psi))
             {
-                try { p.Kill(); } catch { }
+                if (p.WaitForExit(timeoutMs)) return p.ExitCode;
+                try { p.Kill(); }
+                catch (Exception ex) { CmoLog.Warn("终止超时安装进程失败: " + ex.Message); }
+                if (!p.WaitForExit(5000))
+                    throw new TimeoutException("安装进程超时且尚未确认退出（PID " + p.Id + "）: " + exe);
                 return -1;
             }
-            return p.ExitCode;
         }
     }
 }

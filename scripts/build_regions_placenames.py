@@ -33,6 +33,14 @@ OUT = ROOT / "dict/placenames/regions.json"
 HAN = None
 # 与 MapLabelRenderer 的显示规则保持一致：min_zoom > 9 的细分单元原版也不画
 MAX_MIN_ZOOM = 9.0
+# Natural Earth 5.1.1 conflates the territory with its neighbouring republic,
+# and the Indonesian province with its island. Only update the named ISO records.
+CHINESE_NAME_CORRECTIONS = {
+    "RU-ALT": ("阿尔泰边疆区", "https://ru.china-embassy.gov.cn/lsfw/zytz_142816/202609/t20260930_12034482.htm",
+               "RU-ALT（Altayskiy Kray）采用中国驻俄罗斯大使馆用名；相邻的 RU-AL 为阿尔泰共和国。"),
+    "ID-BA": ("巴厘省", "https://denpasar.china-consulate.gov.cn/lsfw/lqhfhslglj/lqhf_1/202412/t20241219_11505026.htm",
+              "ID-BA 为省级行政区，采用中国驻登巴萨总领事馆列出的省名。"),
+}
 
 
 def has_han(text: str) -> bool:
@@ -84,6 +92,9 @@ def build_rows(rows: list[dict]) -> tuple[list[dict], dict]:
         if min_zoom > MAX_MIN_ZOOM:
             skipped["too_deep"] += 1
             continue
+        correction = CHINESE_NAME_CORRECTIONS.get(row.get("iso_3166_2"))
+        if correction:
+            zh = correction[0]
         key = (zh, lat, lon)
         if key in seen:
             skipped["duplicate"] += 1
@@ -102,6 +113,11 @@ def build_rows(rows: list[dict]) -> tuple[list[dict], dict]:
             "note": "省/州级标签：中文取 Natural Earth 官方 name_zh，锚点取同一记录的 label 点（latitude/longitude）；"
                     "min_zoom 沿用上游建议值，与原版 Stamen 标签层的出现层级对齐。",
         })
+        if correction:
+            out[-1].update(
+                source=correction[1], source_type="official_chinese_name_correction",
+                note=correction[2] + "坐标和缩放取 Natural Earth。",
+            )
     out.sort(key=lambda r: (r["region"], r["min_zoom"], r["name"], r["lat"], r["lon"]))
     return out, skipped
 

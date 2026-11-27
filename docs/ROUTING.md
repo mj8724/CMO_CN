@@ -59,7 +59,7 @@
 | 路径 | 职责 | 何时改它 |
 |---|---|---|
 | `scripts/build.sh` | 编译引擎 DLL、更新器、共享测试、安装器；顺带跑 `build_dict.py` | 增删编译目标、改编译参数 |
-| `scripts/build.ps1` | **仅引擎构建**（不碰游戏、不写安装包）：自动收集 `src/engine/*.cs` + `src/shared/MapLabelRenderer.cs`，并把 `WebViewTranslation.js` 作为嵌入资源编进 DLL。新增引擎源文件无需改脚本 |
+| `scripts/build.ps1` | **仅引擎构建**（不碰游戏、不写安装包）：编译 `src/engine/*.cs` 与地图共享源文件，并把 `WebViewTranslation.js` 作为嵌入资源编进 DLL。新增引擎源文件无需改脚本 |
 | `scripts/deploy.sh` | 把 `build/` 产物装进游戏目录 + 写 `Command.exe.config` | 部署清单变了 |
 | `scripts/package.sh` | 打绿色包 zip（含 `--no-report` 防覆盖 live 报告） | 包内文件清单变了 |
 | `scripts/publish_release.py` | 建 GitHub Release + 上传 4 个资产。**`--verify-only` 是纯只读校验** | 发布流程变了 |
@@ -111,7 +111,9 @@
 |---|---|
 | `src/shared/CMOShared.cs` | 引擎/安装器/更新器共用的工具函数（版本比较、路径、JSON 等） |
 | `src/shared/CMOSharedTest.cs` | 上面的自测入口 |
-| `src/shared/MapLabelRenderer.cs` | 地图中文标签渲染（GDI+ 绘制），配 `MapTileServerTests.cs` |
+| `src/shared/MapLabelRenderer.cs` | 从 WWP 和 R88 词典建立地名索引，动态绘制指定 XYZ 的中文与地图符号，供引擎和安装器共用。 |
+| `src/shared/MapLabelCache.cs` | 引擎与安装器共享的地图缓存版本、内容指纹与按需刷新。 |
+| `src/shared/MapLabelOriginalCache.cs` | 处理原版标签缓存的备份与恢复，同时保留既有原图。 |
 
 ---
 
@@ -192,7 +194,10 @@
 | `dict/placenames/cities.json` | **城市地名审核源**（4,287 条，按 WWP 顺序）。逐项含原名/坐标/中文/来源/说明，是 Cities.wwp 的唯一事实源 |
 | `dict/placenames/synoptic.json` | **区域标签审核源**（321 条）。同上结构，对应 Synoptic.wwp |
 | `dict/placenames/metadata.json` | 地名审核的固定元数据指纹。`verify_all` / `verify_placenames.py` / `package.sh` 都用它判断「记录集合是否被改过」（改 flags、换顺序、容差内挪坐标都会失败） |
+| `dict/placenames/global_reviews.jsonl` | 加拿大十省的 11 条原图核名记录，保留 Stamen 原 ID 与中文来源，定位另核。 |
 | `dict/placenames/regions.json` | **省/州级标签审核源**（3,245 条，R88）：中文取 Natural Earth `name_zh`，锚点取同记录的 label 点，`min_zoom` 沿用上游建议值。是词典 `places` 分区的唯一事实源（不进 WWP：WWP 无缩放字段，且两套集有指纹门禁） |
+| `dict/placenames/reviewed_map.json` | 动态地图维护数据，含实体、指定缩放的排版、地图符号和与原地名的关联。 |
+| `dict/placenames/reviewed_map_evidence.json` | 地理审核依据、原图字框与哈希、原成员身份及译名来源。 |
 | `dict/hotkeys/hotkeys_source.json` | **快捷键窗口英文原文采集**（R91，6 段控件全文本）：由实机 `CTRL_TEXT 快捷键` 导出，是 `verify_hotkeys_ui.py` 的对照底座。游戏更新改了这些文案时重新采集 |
 | `dict/all_scen_items.json` | 从所有想定抽出的可译条目快照 |
 | `dict/extracted_campaigns_scens.json` | 战役内想定清单抽取结果 |
@@ -300,6 +305,12 @@
 | `scripts/placename_translation.py` | 坐标感知的译名映射（原版/本地化一对） |
 | `scripts/build_cities_placenames.py` | 离线构建译好的 Cities.wwp（优先用已评审坐标） |
 | `scripts/test_global_placenames.py` | 全量地名审核的一致性测试（4,287+321 逐点唯一命中、译名一致） |
+| `scripts/reviewed_map.py` | 校验动态增补结构、坐标与原 WWP/R88 成员的顺序和身份。 |
+| `scripts/test_reviewed_map.py` | 动态词典的成员关联、缩放和无效数据回归。 |
+| `docs/MAP_LABEL_RESTORATIONS.csv` | 补回记录的原文、中文、源身份和位置，可追溯至动态实体与逐级排版。 |
+| `docs/MAP_LABEL_REVIEW_QUEUE.csv` | 待继续核对的原图坐标及各片尚待归属的原图像素数。 |
+| `docs/MAP_TILE_SOURCES.md` | 地图维护源、审核身份、原图与译名证据、词典重建和复核入口。 |
+| `docs/GLOBAL_MAP_LABELS.md` | 地图原图的审核范围、补回口径及尚待核名的记录。 |
 | `scripts/test_release_placenames.py` | 发布侧地名门禁测试（元数据指纹、flags/顺序/坐标篡改必须失败；含 `placename_payload_problems` 入包对账用例，供 `R80-static-placename-payload` 调用） |
 | `scripts/test_static_html.py` | 静态 HTML 汉化断言（编码/完整译文/`.orig` 备份保留） |
 | `scripts/test_scenario_html.ps1` | 想定 HTML 导出的 PowerShell 回归 |
@@ -325,6 +336,16 @@
 | `scripts/refresh_placename_tiles.ps1` | 重建地名瓦片（PowerShell） |
 | `scripts/test_refresh_placename_tiles.ps1` | 上面脚本的测试 |
 | `scripts/test_map_label_renderer.ps1` | 地图标签渲染测试驱动 |
+| `scripts/test_map_label_history.py` | 在 Windows 上编译 Git 上游和当前地图渲染器，逐缩放复核原有地名的实际显示。 |
+| `src/tests/MapLabelHistoryTests.cs` | 通过原 WWP、省州成员的逐级绘制和当前 R88 关联核对历史可见地名。 |
+| `scripts/test_map_cache_migration.ps1` | 编译并运行真实安装与地图缓存迁移的隔离回归。 |
+| `scripts/test_map_label_rollback.ps1` | 编译并运行地图标签跨版本回退的隔离回归。 |
+| `src/tests/MapLabelMigrationTests.cs` | 核对旧资产、缓存、原文备份及回退的地图迁移测试宿主。 |
+| `src/tests/MapLabelRollbackFixture.cs` | 跨版本回退用的小型安装器进程，模拟目标安装成功、失败及冲突。 |
+| `src/tests/MapLabelRollbackTests.cs` | 在临时游戏目录验证地图回退后的文件、原图备份和失败保护。 |
+| `src/tests/MapLabelHistorySmoke.cs` | 用选定真实地名及 PNG 快速验证按需绘制。 |
+| `src/tests/MapLabelHistoryAudit.cs` | 对已核来源及逐缩放的原成员检查实际绘制、承接及跨片位置。 |
+| `src/tests/fixtures/map_label_history.tsv.gz` | 历史成员与已核文字的逐级承接契约，供 Windows/GDI+ 地图审计复跑。 |
 
 ### 8.7 杂项
 
@@ -405,7 +426,7 @@
 | `docs/PLACENAME_SYNOPTIC_REVIEW.md` | 321 个区域标签的专项审核记录 |
 | `docs/PLACENAME_REVIEW_REPORT.json` | 地名审核报告（机读，供复核与回溯） |
 | `docs/PLACENAME_GLOBAL_REVIEW_PLAN.md` | 全量核对 4,287+321 个点的执行方案（历史计划，已完成使命，保留备查） |
-| `docs/PLACENAME_LABEL_RENDERING.md` | 地名标签渲染方案 |
+| `docs/PLACENAME_LABEL_RENDERING.md` | R88 地名服务、跨片绘制、缓存及动态显示核验。 |
 | `docs/MENU_TERMINOLOGY.md` | 菜单术语对照 |
 | `docs/MAP_TILE_SERVER_VALIDATION.md` | 地图瓦片服务验证 |
 | `docs/TUTORIAL_REGRESSION_V413.md` | 教程回归记录 |
@@ -522,7 +543,7 @@
 | 改安装器 | `src/installer/CMO_Chinese_Setup.cs` → `build.sh` → `verify_regressions --static --installer` |
 | 改更新助手 | `src/updater/CMO_Updater.cs` + `docs/AUTO_UPDATE_DESIGN.md` → `test_updater_live.py` |
 | 改地名译名 | `dict/placenames/cities.json` / `synoptic.json`（审核源）+ `scripts/placename_translation.py` → `apply_placenames.py` / `build_cities_placenames.py` → `verify_placenames.py` |
-| 改数据库描述 | `dict/src/db_descriptions.json`（或走 `db_desc_work.py` 抽取 → 译 → `db_desc_merge.py` 合回） |
+| 改数据库描述 | `dict/src/db_descriptions.json`（或走 `db_desc_work.py` 抽取 → 译 → `db_desc_merge.py` 合回） |
 | 改快捷键窗口正文（按键/说明） | `dict/hotkeys/hotkeys_source.json`（实机原文，先 `CTRL_TEXT 快捷键` 重新采集）→ `dict/src/hotkeys_ui.json`（整段译文，键列/制表符逐字节保留）→ `build_dict.py` → `verify_hotkeys_ui.py`；**别走**简报批次（会把两列排版挤歪） |
 | 游戏更新适配 | `GAME_BUILD` → 结构探测 → 偏移复核 → `verify_all.gate_version` + `L-build-adaptation` |
 | 发版 | `docs/RELEASE_MANIFEST.md` → `docs/RELEASE_TEST_SOP.md`（**先拿用户授权**） |

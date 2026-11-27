@@ -966,8 +966,11 @@ namespace CMOLocalizerInstaller
             WriteLog("安装开始：游戏目录=" + gamePath + "；安装包目录=" + curDir
                 + "；载荷来源=安装包内嵌资源");
 
+            LegacyMapTransition previousMap = null;
             try
             {
+                previousMap = LegacyMapTransition.Open(gamePath);
+                if (previousMap != null) LegacyMapTransition.RequireGameStopped(gamePath);
                 string dllDest = Path.Combine(gamePath, "CMOLocalizer.dll");
                 string jsonDest = Path.Combine(gamePath, "CMOLocalizer.json");
                 string writeErr;
@@ -1058,7 +1061,8 @@ namespace CMOLocalizerInstaller
                 LocalizeScenarioBriefings(Path.Combine(gamePath, "Scenarios"));
 
                 // 自动汉化 World Wind 标注图层瓦片 (WW/Cache/Stamen Terrain - Labels)
-                LocalizeMapLabelTiles(gamePath);
+                MapLabelOriginalCache.EnsureOriginalBackup(gamePath);
+                RefreshMapLabelTiles(gamePath);
 
                 // 最后一步：写「安装清单」（部署实证）—— 它是「装了什么版本」的唯一真相，
                 // 也是「一键还原后立即显示原版英文环境」的依据；失败不得留下半份清单。
@@ -1076,6 +1080,7 @@ namespace CMOLocalizerInstaller
                     CmoLog.Error(errorMsg);
                     return false;
                 }
+                if (previousMap != null) previousMap.Commit();
                 if (!InstallManifest.Write(gamePath, CurrentVersion, Application.ExecutablePath, manifestFiles))
                 {
                     errorMsg = "汉化文件已部署，但写入安装清单失败（状态可能显示不准，重新安装即可修复）。";
@@ -1091,6 +1096,7 @@ namespace CMOLocalizerInstaller
                 errorMsg = ex.Message;
                 return false;
             }
+            finally { if (previousMap != null) previousMap.Dispose(); }
         }
 
 
@@ -1473,103 +1479,36 @@ namespace CMOLocalizerInstaller
         /// </summary>
         private static int LocalizeMapLabelTiles(string gamePath)
         {
-            int saved = 0;
-            try
-            {
-                string cacheDir = Path.Combine(gamePath, @"WW\Cache\Stamen Terrain - Labels");
-                string backupDir = Path.Combine(gamePath, @"WW\Cache\Stamen Terrain - Labels.orig");
-                if (!Directory.Exists(cacheDir)) return 0;
-
-                if (!Directory.Exists(backupDir))
-                {
-                    Directory.CreateDirectory(backupDir);
-                    foreach (string f in Directory.GetFiles(cacheDir, "*", SearchOption.AllDirectories))
-                    {
-                        string rel = f.Substring(cacheDir.Length).TrimStart('\\', '/');
-                        string dest = Path.Combine(backupDir, rel);
-                        Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                        File.Copy(f, dest, true);
-                    }
-                }
-
-                List<MapLabelPlace> list = new List<MapLabelPlace>();
-                string synWwp = Path.Combine(gamePath, @"WW\PlacenameSets\Synoptic\0000_0000.wwp");
-                string citWwp = Path.Combine(gamePath, @"WW\PlacenameSets\Cities\0000_0000.wwp");
-
-                Action<string, int> loadWwp = (path, lvl) =>
-                {
-                    if (!File.Exists(path)) return;
-                    try
-                    {
-                        using (BinaryReader br = new BinaryReader(File.OpenRead(path), Encoding.UTF8))
-                        {
-                            int count = br.ReadInt32();
-                            for (int i = 0; i < count; i++)
-                            {
-                                string name = br.ReadString();
-                                float lat = br.ReadSingle();
-                                float lon = br.ReadSingle();
-                                br.ReadUInt32();
-                                list.Add(new MapLabelPlace { Name = name, Lat = lat, Lon = lon, Level = lvl });
-                            }
-                        }
-                    }
-                    catch { }
-                };
-
-                loadWwp(synWwp, 0);
-                loadWwp(citWwp, 1);
-                // 省/州级标签（R88）来自词典 places 分区：缓存重绘与运行时必须用同一份数据，
-                // 否则安装器重绘的瓦片会缺省级名，而运行时新瓦片有——同一张地图两副样子。
-                try
-                {
-                    string dictPath = Path.Combine(gamePath, "CMOLocalizer.json");
-                    list.AddRange(MapLabelRegions.LoadFromDictionary(dictPath));
-                }
-                catch { }
-                if (list.Count == 0) return 0;
-
-                string[] pngs = Directory.GetFiles(cacheDir, "*.png", SearchOption.AllDirectories);
-                Parallel.ForEach(pngs, pngPath =>
-                {
-                    try
-                    {
-                        string norm = pngPath.Replace('\\', '/');
-                        string[] parts = norm.Split('/');
-                        int z = int.Parse(parts[parts.Length - 3]);
-                        int x = int.Parse(parts[parts.Length - 2]);
-                        string fName = parts[parts.Length - 1];
-                        int y = int.Parse(fName.Substring(0, fName.IndexOf('.')));
-
-                        int candidates;
-                        int rendered;
-                        using (Bitmap bmp = MapLabelRenderer.RenderTile(list, z, x, y, out candidates, out rendered))
-                        {
-                            bmp.Save(pngPath, ImageFormat.Png);
-                            System.Threading.Interlocked.Increment(ref saved);
-                        }
-                    }
-                    catch { }
-                });
-                return saved;
-            }
-            catch { return 0; }
+            try { return RefreshMapLabelTiles(gamePath); }
+            catch (IOException ex) { WriteLog(ex.Message); return 0; }
+            catch (UnauthorizedAccessException ex) { WriteLog(ex.Message); return 0; }
         }
 
+        private static int RefreshMapLabelTiles(string gamePath)
+        {
+            var index = MapLabelIndex.Load(gamePath, Path.Combine(gamePath, "CMOLocalizer.json"));
+            return MapLabelCache.Refresh(gamePath, index, true);
+        }
 
         private static void RestoreMapLabelTiles(string gamePath)
         {
-            try
+            using (var previousMap = LegacyMapTransition.Open(gamePath))
             {
-                string cacheDir = Path.Combine(gamePath, @"WW\Cache\Stamen Terrain - Labels");
-                string backupDir = Path.Combine(gamePath, @"WW\Cache\Stamen Terrain - Labels.orig");
-                if (Directory.Exists(backupDir))
-                {
-                    if (Directory.Exists(cacheDir)) Directory.Delete(cacheDir, true);
-                    Directory.Move(backupDir, cacheDir);
-                }
+                if (previousMap != null) LegacyMapTransition.RequireGameStopped(gamePath);
+                string dictionary = Path.Combine(gamePath, "CMOLocalizer.json");
+                MapLabelIndex index = null;
+                Func<int,int,int,byte[]> renderUnrecorded = null;
+                if (File.Exists(dictionary))
+                    renderUnrecorded = (z,x,y) => {
+                        if (index == null) index = MapLabelIndex.Load(gamePath,dictionary);
+                        int candidates, drawn;
+                        var bytes = MapLabelRenderer.RenderTileBytes(index,z,x,y,out candidates,out drawn);
+                        return drawn > 0 ? bytes : null;
+                    };
+                int changed = MapLabelOriginalCache.Restore(gamePath,renderUnrecorded);
+                if (changed != 0) WriteLog("保留了 " + changed + " 个用户修改的缓存文件及其原备份。");
+                if (previousMap != null) previousMap.Commit();
             }
-            catch { }
         }
 
         // ── 原子替换：目标文件可能正被运行中的游戏占用 ──────────────────────────
@@ -1965,6 +1904,7 @@ namespace CMOLocalizerInstaller
 
             try
             {
+                RestoreMapLabelTiles(gamePath);
                 string cfgPath = Path.Combine(gamePath, "Command.exe.config");
                 string bakPath = Path.Combine(gamePath, "Command.exe.config.cmo_bak");
 
@@ -2013,9 +1953,6 @@ namespace CMOLocalizerInstaller
 
                 // 还原 QuickBattle 下的 .orig 表单页备份
                 RestoreQuickBattleHtml(gamePath);
-
-                // 还原 World Wind 标注图层瓦片
-                RestoreMapLabelTiles(gamePath);
 
                 // 还原原始英文地名集
                 RestorePlacenames(gamePath);

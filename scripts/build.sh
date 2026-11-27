@@ -92,6 +92,7 @@ echo "==> building CMO_Updater.exe"
   -reference:System.dll -reference:System.Core.dll \
   -reference:System.Windows.Forms.dll -reference:System.Drawing.dll \
   "$(W "$ROOT/src/shared/CMOShared.cs")" \
+  "$(W "$ROOT/src/shared/MapLabelOriginalCache.cs")" \
   "$(W "$ROOT/src/updater/CMO_Updater.cs")"
 
 echo "==> building CMOSharedTest.exe (test host, not packaged)"
@@ -99,6 +100,7 @@ echo "==> building CMOSharedTest.exe (test host, not packaged)"
   -out:"$(W "$OUT/CMOSharedTest.exe")" \
   -reference:System.dll -reference:System.Core.dll \
   "$(W "$ROOT/src/shared/CMOShared.cs")" \
+  "$(W "$ROOT/src/shared/MapLabelOriginalCache.cs")" \
   "$(W "$ROOT/src/shared/CMOSharedTest.cs")"
 
 # Symbols/Menu 的中文按钮图（引擎启动时预加载，必须随包分发）
@@ -113,12 +115,6 @@ with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             z.write(f, f.relative_to(src))
 print(f"symbols menu zip: {dest.stat().st_size} bytes")
 PYEOF
-fi
-
-# The independent map-label feature supplies this shared source when present.
-INSTALLER_SHARED_SOURCES=()
-if [ -f "$ROOT/src/shared/MapLabelRenderer.cs" ]; then
-  INSTALLER_SHARED_SOURCES+=("$(W "$ROOT/src/shared/MapLabelRenderer.cs")")
 fi
 
 echo "==> building $SETUP_EXE"
@@ -147,7 +143,9 @@ RES+=(-resource:"$(W "$OUT/QuickBattle_HTML.zip")",QB_HTML_ZIP)
   -reference:System.IO.Compression.dll -reference:System.IO.Compression.FileSystem.dll \
   "${RES[@]}" \
   "$(W "$ROOT/src/shared/CMOShared.cs")" \
-  "${INSTALLER_SHARED_SOURCES[@]}" \
+  "$(W "$ROOT/src/shared/MapLabelRenderer.cs")" \
+  "$(W "$ROOT/src/shared/MapLabelCache.cs")" \
+  "$(W "$ROOT/src/shared/MapLabelOriginalCache.cs")" \
   "$(W "$ROOT/src/installer/CMO_Chinese_Setup.cs")"
 
 # Only a new release build maintains the unversioned compatibility copy.

@@ -111,8 +111,30 @@ public static class MapLabelRendererTests
                 Check((string)original.GetType().GetField("Name").GetValue(original) == "鸟取"
                     && lastPlaces.Count == 1, "rendering retains source names and record count");
                 Type manager = engine.GetType("CMOLocalizer.CustomAppDomainManager", true);
-                IList runtime = (IList)manager.GetField("mapPlaces", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
-                runtime.Clear(); runtime.Add(original);
+                // Exercise the exact same indexed path as engine startup, using a synthetic WWP input.
+                string game = Path.Combine(Path.GetTempPath(), "cmo-r88-renderer-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    foreach (string layer in new[] { "Cities", "Synoptic" })
+                    {
+                        string folder = Path.Combine(game, "WW", "PlacenameSets", layer);
+                        Directory.CreateDirectory(folder);
+                        using (var writer = new BinaryWriter(File.Create(Path.Combine(folder, "0000_0000.wwp"))))
+                        {
+                            writer.Write(1);
+                            writer.Write(layer == "Cities" ? "鸟取" : "异地");
+                            writer.Write(layer == "Cities" ? (float)original.GetType().GetField("Lat").GetValue(original) : -55f);
+                            writer.Write(layer == "Cities" ? (float)original.GetType().GetField("Lon").GetValue(original) : -70f);
+                            writer.Write(0u);
+                        }
+                    }
+                    string dict = Path.Combine(game, "CMOLocalizer.json");
+                    File.WriteAllText(dict, "{}");
+                    Type index = engine.GetType("CMOShared.MapLabelIndex", true);
+                    object loaded = index.GetMethod("Load").Invoke(null, new object[] { game, dict });
+                    manager.GetField("mapLabels", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, loaded);
+                }
+                finally { if (Directory.Exists(game)) Directory.Delete(game, true); }
                 object[] parameters = { 8, 128, 128, 0, 0 };
                 byte[] bytes = (byte[])manager.GetMethod("RenderChineseTileBytes", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, parameters);
                 using (var stream = new MemoryStream(bytes)) using (var runtimeImage = new Bitmap(stream))
