@@ -161,6 +161,7 @@
 | `dict/src/dlc_briefing_fixes.json` | DLC 简报修复 |
 | `dict/briefing_source_paragraphs.json` | 简报原文清单（英文段落 = 运行时整段键），由 `audit_briefing_paragraphs.py --export` 生成，供 R82 门禁消费 |
 | `dict/src/dlc_briefing_paragraphs.json` | DLC 简报与战役介绍/结局的**整段**译文（R81/R83）：键 = 实机 `InnerText`/文本节点原文，由 `build_dict` 简报批次（`allow_sensitive=True`）并入 `exact`；整段替换通道 ⓪ 与 WebView2 桥消费。新增时键必须逐字符照抄 |
+| `dict/src/adapt_1900_27_texts.json` | **1900.27 构建新增/变更战役简报与教程正文整段译文**（R92）：键 = 游戏 HTML 文本节点原文（逐字符照抄），值 = 中文整段；只进 `exact`，不进 `offsets`。清单由 `scripts/localize_html_files.py` 的未译段落驱动 |
 | `dict/src/hotkeys_ui.json` | **快捷键窗口正文整段译文**（R91，6 段）：键 = `DarkRichTextBox` 的完整英文文本（制表符/补空格原样），值 = 中文整段。只进 `exact`、不进 `offsets`（池里没有这些原文）；构建走独立循环，**不做**简报批次的散文清洗（多空格合并会把两列排版挤歪）。改快捷键文案时同步 `dict/hotkeys/hotkeys_source.json` |
 | `dict/src/live_message.json`、`dict/src/live_side_p1.json`、`dict/src/live_side_p2.json` | 实机审计补译（消息正文 / 简报正文分片） |
 | `dict/src/showcase_message.json`、`dict/src/showcase_side.json` | Showcase 战役简报正文 |

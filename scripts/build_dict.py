@@ -51,7 +51,7 @@ MAIN = DICT / "CMOLocalizer.json"
 # The engine's own scanner (scripts/verify_engine_parse.py) and the offset
 # injection path require exactly these top-level sections.  Any other producer
 # (see the legacy engines) must fail loudly rather than ship a foreign schema.
-TOP_LEVEL_SECTIONS = frozenset({"_meta", "places", "comments", "offsets", "exact", "partial", "words"})
+TOP_LEVEL_SECTIONS = frozenset({"_meta", "places", "comments", "pool", "offsets", "exact", "partial", "words"})
 
 sys.path.insert(0, str(ROOT / "scripts"))
 from triage import classify, is_script_or_schema  # noqa: E402
@@ -616,6 +616,16 @@ def build() -> dict:
     ordered_exact = {k: exact[k] for k in sorted(exact)}
     ordered_partial = {k: partial[k] for k in sorted(partial)}
 
+    # `pool`（R92）：与 `offsets` 同一批安全过滤后的「英文→译文」，供引擎按内容键注入。
+    # 偏移键注入依赖跨构建零漂移；1900.27 实测已漂移，按偏移写入会把中文写到别的槽位、
+    # 把 OS 版本检测串改坏并写崩启动。按内容匹配不受漂移影响，所以额外下发这张表。
+    pool_text: dict[str, str] = {}
+    for off in offsets:
+        en_text = pool.get(str(off))
+        if en_text and en_text not in blacklist:
+            pool_text[en_text] = offsets[off]
+    ordered_pool = {k: pool_text[k] for k in sorted(pool_text)}
+
     return {
         "_meta": {
             "engine": "CMOLocalizer",
@@ -628,6 +638,7 @@ def build() -> dict:
                 "n_exact": len(ordered_exact),
                 "n_partial": len(ordered_partial),
                 "n_words": len(ordered_words),
+                "n_pool": len(ordered_pool),
             },
         },
         # `places`（省/州地图标签，R88）与 `comments` 都必须排在第一个已知分区之前：
@@ -635,6 +646,7 @@ def build() -> dict:
         # 之前的所有内容，因此新词典仍能被旧引擎正常读取（向后兼容是硬要求，R72/R88）。
         "places": ordered_places,
         "comments": ordered_comments,
+        "pool": ordered_pool,
         "offsets": ordered_offsets,
         "exact": ordered_exact,
         "partial": ordered_partial,

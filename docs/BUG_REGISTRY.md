@@ -2837,3 +2837,54 @@ python scripts/perf_probe.py          # 游戏已在想定里
 - **教训**：把「已知盲区」写成结论之前，先确认它到底是**通道没开**还是**数据不在**——
   R27 把 RichTextBox 记成「改它风险高」，但真正的阻塞只是「跳过一个分支」；
   而同一窗口里已经中文的箱子会伪装成「通道能用」，掩盖了另一半箱子根本没数据可查。
+
+## R92 游戏更新到 1900.27：注入项丢失 + 字符串池偏移漂移写崩启动，改为按内容键注入（4.4.0）
+
+- **来源**：用户反馈「游戏有更新了，旧的汉化用不了了」。实机核对：游戏标题
+  `Command: Modern Operations v1.10 - Build 1900.27`（原 1900.24），Steam 库已从
+  `G:\soft\steam` 迁到 `D:\SteamLibrary`。
+- **根因（三层，逐层排查得出）**：
+  1. **注入项被更新抹掉**：`Command.exe.config` 里 `appDomainManagerType/Assembly` 两个节点
+     已不存在 ⇒ 引擎根本没被 CLR 加载，界面全英文。这是「汉化用不了」的直接原因。
+  2. **恢复注入后游戏启动崩溃**：`TypeInitializationException: The type initializer for
+     'Command.Client' threw an exception` ← `CSMaterial.OSVersionInfo.get_BuildVersion()`
+     → `Int32.Parse` `FormatException`。逐层二分（保持可复现判据：注入后 30s 内日志出现
+     `CRASH`）定位到注入内容与偏移：`fully` 8760 条 → 3/3 崩；只注入与当前池文本一致的
+     875 条 → 不崩；**把同样偏移写回英文原文（identity 对照）→ 3/3 崩**，证明是偏移错位，
+     不是译文内容。
+  3. **偏移已漂移**：只读导出 1900.27 池表 7,288 条，与 `dict/strings_pool.json`（28833 条）
+     比对：同偏移一致 4,267、同偏移不同文本 113、池表未收录 2,908。错位集中在列表型条目
+     （如 `UnderwayRefuelAndReplenishment*`、`SlugTrail_*`、`Show*InFeet` 整组各移一位），
+     说明本构建插入/重排了条目。按旧偏移写中文就会落到**别的字符串槽位**上，
+     写坏 OS 版本检测串后游戏起不来。
+- **修法**：
+  1. **注入机制改为「按内容键」**（`src/engine/CMOLocalizer.cs`）：`build_dict` 新增
+     `pool` 分区（英文→译文 8,760 条，与 `offsets` 同一批安全过滤：display 桶、
+     排除 `identifiers.json`、过 `inject_filter.harmful_shape`）；引擎 `PoolContentWorker`
+     常驻轮询，读游戏自己解密进 `strList` 的英文原文，命中 `pool` 词条就**就地改写该列表项**，
+     不再写 `byte[]` 偏移槽位 ⇒ 偏移漂移不可能再写坏别的串。旧偏移通道保留为
+     `CMO_POOL_MODE=offset` 的调试退路（默认关闭）。
+  2. **只读诊断开关** `CMO_NO_POOL_INJECT=1`：跳过注入但仍可 `POOL_DUMP`。此前「注入即崩」
+     连取证机会都没有，构建更新后的第一步取证必须只读。
+  3. **路径单一化**：28 个脚本的游戏目录默认值改为 `D:/SteamLibrary/...`；
+     `deploy.sh` / `verify_launch.sh` / `cmocmd.sh` 增加 `${GAME_DIR:-…}` 覆盖。
+  4. **本构建新增文本**：`scripts/localize_html_files.py` 导出未译段落 370 条
+     （Chains Of War「7. Okinawa Bound」「9. Korean Ground Game」、Desert Storm、教程消息页），
+     补译进新词库源 `dict/src/adapt_1900_27_texts.json`。
+- **验收（可复现）**：
+  - 对照实验（本条目根因 2）：`identity:1943534` 注入英文原文 3/3 `CRASH`；
+    `verified`（875 条一致偏移）2/2 `ok`；`all` 8760 条 3/3 `CRASH`。
+  - 修复后默认模式实机：日志 `PoolContent: 内容键注入启用（按英文原文匹配…）词表 8760 条`、
+    `PoolContent: translated 1021 of 5441 decrypted strings`，无 `CRASH`；
+    `POOL_DUMP` 导出 `1635` 条中 `555` 条已是中文；`CMOLocalizer_Status.txt` 记
+    `pool=CONTENT translated=1021/5441`；主界面截图菜单/状态面板/消息日志全中文。
+  - 静态门禁新增 `R92-static-pool-content`（`pool` 与 `offsets` 同一英文必须同一中文、
+    不泄漏 `identifiers`（`force_offsets` 白名单除外）、引擎两条路径的标识符必须在），
+    `DEPLOY_MARKERS` 增加 `PoolContentWorker/TranslateDecryptedPoolStrings/TryPoolTranslate`
+    以抓「旧包覆盖回旧引擎」。
+  - `L-build-adaptation` 判据改为接受两条通道（内容键 / 偏移键），并保留
+    「构建号哨兵 == GAME_BUILD」「HUD 词条已在池内中文化」两条硬断言。
+- **教训**：`docs` 里那句「实测跨构建偏移零漂移」是**运气，不是契约**。偏移键注入的错误是
+  静默的：不崩的时候表现为「某个界面莫名其妙变成别的中文」，崩的时候表现为一处与汉化
+  毫无字面关系的 `Int32.Parse`。构建更新后必须先只读导出池表、逐条比对，再决定是否写池；
+  能按内容键做的，就不要按偏移做。

@@ -34,6 +34,9 @@ namespace CMOLocalizer
         private static Dictionary<string, string> partialMap = new Dictionary<string, string>(StringComparer.Ordinal);
         private static Dictionary<string, string> wordsMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private static Dictionary<string, string> normExactMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // `pool` 分区（R92）：build_dict 里与 `offsets` 同一批安全过滤后的英文→译文，
+        // 供内容键注入按游戏解密出来的英文原文直接命中。
+        private static Dictionary<string, string> poolTextMap = new Dictionary<string, string>(StringComparer.Ordinal);
 
         // High performance dynamic translation cache
         private static readonly Dictionary<string, string> dynamicCache = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -273,6 +276,12 @@ namespace CMOLocalizer
                 Thread dialogDismissThread = new Thread(AutoDismissStartupDialogs);
                 dialogDismissThread.IsBackground = true;
                 dialogDismissThread.Start();
+
+                // 内容键注入（R92）：按游戏已解密的英文原文查词后就地改写译文。
+                // 偏移键注入依赖「跨构建零漂移」，1900.27 实测已漂移，会把中文写到别的槽位并写崩启动。
+                Thread poolThread = new Thread(PoolContentWorker);
+                poolThread.IsBackground = true;
+                poolThread.Start();
             }
             catch (Exception ex)
             {
@@ -646,6 +655,12 @@ namespace CMOLocalizer
         {
             try
             {
+                if (PoolContentModeEnabled())
+                {
+                    // 偏移写入与内容键模式互斥：内容键模式由 PoolContentWorker 负责。
+                    Log("CoreDecryption: offset injection skipped — 内容键注入模式（按英文原文匹配，不写偏移槽位）。");
+                    return true;
+                }
                 Type tDecrypt;
                 FieldInfo fStrings, fOffsets, fBuf;
                 byte[] buf;
@@ -689,6 +704,17 @@ namespace CMOLocalizer
                 }
 
                 Log("CoreDecryption: " + note);
+
+                // 诊断开关（R92）：游戏构建更新后必须先只读核对偏移。
+                // 置 CMO_NO_POOL_INJECT=1 时不写池，但 POOL_DUMP 等只读命令照常可用，
+                // 否则「错位偏移把游戏写崩」会连取证据的机会都没有。
+                string skipInject = Environment.GetEnvironmentVariable("CMO_NO_POOL_INJECT");
+                if (!string.IsNullOrEmpty(skipInject) && skipInject != "0")
+                {
+                    Log("CoreDecryption: offset injection skipped by CMO_NO_POOL_INJECT (read-only probe mode).");
+                    RecordStatus("pool", "SKIPPED by CMO_NO_POOL_INJECT (read-only); class=" + tDecrypt.Name);
+                    return true;
+                }
 
                 int count = 0;
                 int outOfRange = 0;
@@ -916,6 +942,111 @@ namespace CMOLocalizer
             {
                 return "{\"status\":\"error\",\"message\":\"" + JsonEsc(ex.Message) + "\"}";
             }
+        }
+
+        /// <summary>
+        /// 内容键注入（R92）：游戏把字符串解密进 `strList`（与 `offList` 一一对应）后，
+        /// 我们按「英文原文」查词并把列表项就地改成译文——不碰 `byte[]` 偏移槽位，
+        /// 因此构建更新导致的偏移漂移不会再写坏别的字符串。
+        /// </summary>
+        private static bool PoolContentModeEnabled()
+        {
+            // 默认就是内容键注入（R92）：偏移键注入依赖跨构建零漂移，漂移会把中文
+            // 写到别的字符串槽位上（1900.27 实测：写坏 OS 版本检测串 → 启动崩）。
+            // 如需回到旧机制，置 CMO_POOL_MODE=offset。
+            string mode = Environment.GetEnvironmentVariable("CMO_POOL_MODE");
+            if (string.Equals(mode, "offset", StringComparison.OrdinalIgnoreCase)) return false;
+            if (string.Equals(mode, "content", StringComparison.OrdinalIgnoreCase)) return true;
+            return poolTextMap.Count > 0;   // 词典没有 `pool` 分区时保持旧行为
+        }
+
+        private static bool PoolOffsetModeExplicit()
+        {
+            string mode = Environment.GetEnvironmentVariable("CMO_POOL_MODE");
+            return string.Equals(mode, "offset", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void PoolContentWorker()
+        {
+            // 词典由 HookWorker 装载，这里等它就绪后再决定走哪条路。
+            for (int i = 0; i < 100 && poolTextMap.Count == 0 && !PoolOffsetModeExplicit(); i++)
+            {
+                Thread.Sleep(200);
+            }
+            if (!PoolContentModeEnabled())
+            {
+                Log("PoolContent: 未启用（词典无 pool 分区或 CMO_POOL_MODE=offset）——沿用偏移键注入。");
+                return;
+            }
+            Log("PoolContent: 内容键注入启用（按英文原文匹配，不写偏移槽位），词表 " + poolTextMap.Count + " 条。");
+            while (true)
+            {
+                try
+                {
+                    TranslateDecryptedPoolStrings();
+                }
+                catch (Exception ex)
+                {
+                    Log("PoolContent: " + ex.Message);
+                }
+                Thread.Sleep(400);
+            }
+        }
+
+        private static int poolContentIndex = 0;
+
+        private static void TranslateDecryptedPoolStrings()
+        {
+            Type tDecrypt;
+            FieldInfo fStrings, fOffsets, fBuf;
+            byte[] buf;
+            string note;
+            if (!TryFindPool(out tDecrypt, out fStrings, out fOffsets, out buf, out fBuf, out note)) return;
+
+            List<string> strList = (List<string>)fStrings.GetValue(null);
+            List<int> offList = (List<int>)fOffsets.GetValue(null);
+            if (strList == null || offList == null) return;
+
+            int n = Math.Min(strList.Count, offList.Count);
+            if (n > poolContentIndex)
+            {
+                int translated = 0;
+                lock (strList)
+                {
+                    for (int i = poolContentIndex; i < n; i++)
+                    {
+                        string en = strList[i];
+                        if (string.IsNullOrEmpty(en)) continue;
+                        string zh;
+                        if (!TryPoolTranslate(en, out zh)) continue;
+                        strList[i] = zh;
+                        translated++;
+                    }
+                    poolContentIndex = n;
+                }
+                if (translated > 0 || poolTranslatedTotal == 0)
+                {
+                    poolTranslatedTotal += translated;
+                    Log("PoolContent: translated " + translated + " of " + n + " decrypted strings (total " + poolTranslatedTotal + ").");
+                    RecordStatus("pool", "CONTENT translated=" + poolTranslatedTotal + "/" + n + " class=" + tDecrypt.Name);
+                }
+            }
+        }
+
+        private static int poolTranslatedTotal = 0;
+
+        /// <summary>
+        /// 只把「确定是给人看的界面文本」拿去改写：命中词库、译文有效、且两侧都不像
+        /// 代码/路径/SQL/格式串。宁可漏译，也不改写游戏内部用于比较/解析的串。
+        /// </summary>
+        private static bool TryPoolTranslate(string en, out string zh)
+        {
+            zh = null;
+            if (en.Length < 2 || en.Length > 400) return false;
+            if (!poolTextMap.TryGetValue(en, out zh) || string.IsNullOrEmpty(zh)) return false;
+            if (zh == en) return false;
+            if (IsForbiddenCodeOrEnum(en) || IsForbiddenCodeOrEnum(zh)) return false;
+            return true;
         }
 
         /// <summary>
@@ -6249,6 +6380,7 @@ namespace CMOLocalizer
             int idxPartial = FindTopLevelKey(text, "partial");
             int idxWords = FindTopLevelKey(text, "words");
             int idxComments = FindTopLevelKey(text, "comments");
+            int idxPool = FindTopLevelKey(text, "pool");
 
             List<SectionPos> sections = new List<SectionPos>();
             if (idxOffsets >= 0) sections.Add(new SectionPos { Name = "offsets", Pos = idxOffsets });
@@ -6258,6 +6390,7 @@ namespace CMOLocalizer
             // comments 排在文件最前：老引擎看不到它（第一个已知分区之前的内容会被忽略），
             // 因此新词典仍能被旧引擎正常读取——向后兼容是硬要求。
             if (idxComments >= 0) sections.Add(new SectionPos { Name = "comments", Pos = idxComments });
+            if (idxPool >= 0) sections.Add(new SectionPos { Name = "pool", Pos = idxPool });
 
             sections.Sort((a, b) => a.Pos.CompareTo(b.Pos));
 
@@ -6269,7 +6402,7 @@ namespace CMOLocalizer
                 string name = sections[i].Name;
 
                 ParsePairs(block, name == "offsets", name == "exact", name == "partial",
-                           name == "words", name == "comments");
+                           name == "words", name == "comments", name == "pool");
             }
         }
 
@@ -6317,7 +6450,7 @@ namespace CMOLocalizer
         }
 
         private static void ParsePairs(string block, bool isOffset, bool isExact, bool isPartial,
-                                       bool isWords, bool isComments)
+                                       bool isWords, bool isComments, bool isPool)
         {
             int p = 0;
             while (p < block.Length)
@@ -6460,6 +6593,10 @@ namespace CMOLocalizer
                 else if (isComments)
                 {
                     commentsMap[key] = val;
+                }
+                else if (isPool)
+                {
+                    poolTextMap[key] = val;
                 }
             }
         }
