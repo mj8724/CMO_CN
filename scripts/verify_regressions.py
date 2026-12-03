@@ -1134,14 +1134,28 @@ def _read_viewer_html(H, probe: dict) -> tuple[str, Path]:
 
 
 def _ground_list_probe(H, probe: dict, exact: dict, previous_html: str | None) -> dict:
-    """Ground's ID-search button is ineffective in this build; use its native list."""
+    """Ground's ID-search button is ineffective in this build; use its native list.
+
+    R92：1900.27 起游戏可能同时开着多个库查看器（例如 DB3K_514 与 DB3K_519），
+    而"当前可见窗口"与探针预期的库不一定同一个。所以库名一律以**被点击那个窗口的标题**
+    为准（不再用控件树快照里的库名），否则会拿 A 窗口的选中 ID 去 B 库的 SQL 里查。
+    """
     result = {"ok": False, "inspection": {}, "html": "", "errors": [], "evidence": "", "probe": probe}
+    wanted = probe["database"]
     viewers = [window for window in H.list_windows(H.game_pid())
-               if window.get("visible") and re.search(rf"\b{re.escape(probe['database'])}\b", window.get("title", ""), re.I)]
+               if window.get("visible") and re.search(rf"\b{re.escape(wanted)}\b", window.get("title", ""), re.I)]
     if len(viewers) != 1:
-        result["errors"] = [f"Ground 需要唯一可见的当前库查看器，实际 {len(viewers)} 个"]
-        return result
+        # 同一库只应有一个可见查看器；多于一个时无法可靠定位"被点击的那个"。
+        others = [w for w in H.list_windows(H.game_pid())
+                  if w.get("visible") and re.search(r"\b(?:DB3K|CWDB)_\d+\b", w.get("title", ""), re.I)]
+        if len(others) == 1:
+            viewers, wanted = others, re.search(r"\b(?:DB3K|CWDB)_\d+\b", others[0]["title"], re.I).group(0)
+        else:
+            result["errors"] = [f"Ground 需要唯一可见的当前库查看器，实际 {len(viewers)} 个（含其它库共 {len(others)} 个）"]
+            return result
     viewer = viewers[0]
+    probe = {**probe, "database": wanted}
+    result["probe"] = probe
     x, y = viewer["rect"]["X"], viewer["rect"]["Y"]
     # Windows 允许前台化的时机受输入焦点影响；短暂重试比直接判红更贴近真实条件，
     # 但重试耗尽后仍然拒绝发送全局输入（安全性不降级）。
