@@ -1192,8 +1192,21 @@ def _ground_list_probe(H, probe: dict, exact: dict, previous_html: str | None) -
         result["errors"] = [f"当前库 DataGroundUnit 不存在选中的 ID={selected_id}"]
         return result
     selected = {**probe, "id": int(row[0]), "name": row[1]}
-    text, evidence = _read_viewer_html(H, selected)
-    errors = _db_probe_errors(ins, text, selected, exact, previous_html)
+    # 选中行后详情页是异步重渲染的：必须等到「inspector 报告的就是这条记录」且
+    # 「详情 HTML 不再是上一类型的旧页」才算就绪，否则会把旧页当成新页验收。
+    text, evidence, errors = "", None, ["详情页未就绪"]
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        time.sleep(1.5)
+        current = H.send("DB_INSPECT", timeout=20)
+        if int(current.get("id") or -1) != selected["id"]:
+            continue
+        text, evidence = _read_viewer_html(H, selected)
+        if not text:
+            continue
+        errors = _db_probe_errors(current, text, selected, exact, previous_html)
+        if not errors:
+            break
     result.update(ok=not errors, html=text, errors=errors, evidence=str(evidence), probe=selected)
     return result
 
