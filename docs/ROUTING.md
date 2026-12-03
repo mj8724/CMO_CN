@@ -50,6 +50,7 @@
 | `GAME_BUILD` | 适配的游戏内部版本（`1900.23`）。游戏更新时才改 | `verify_all.gate_version`、`L-build-adaptation` |
 | `STABLE_VERSION` | 稳定版版本号（README 稳定版通道的事实源） | `sync_readme_downloads.py` |
 | `README.md` | 用户主文档 + 下载区（下载区由脚本生成，勿手改） | `package.sh`（改名成 `汉化说明.md` 入包）、`sync_readme_downloads.py` |
+| `LICENSE` | **许可协议**：CC BY-NC-SA 4.0 全文 + 适用范围说明（覆盖自有译文/源码/文档/自建资产；不覆盖游戏本体与第三方材料）。README「许可协议」段落指向它 | `package.sh`（随包分发）、用户与下游再分发者 |
 | `AGENTS.md` | **agent 强制约定**：先读路由表、新文件必须登记、数据源铁律、编码约定、发版需授权 | agent 进入仓库时读；与 `docs/ROUTING.md` 互为入口 |
 
 ---
