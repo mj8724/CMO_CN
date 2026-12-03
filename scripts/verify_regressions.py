@@ -1156,6 +1156,11 @@ def _ground_list_probe(H, probe: dict, exact: dict, previous_html: str | None) -
     viewer = viewers[0]
     probe = {**probe, "database": wanted}
     result["probe"] = probe
+    # 先把类型切到 Ground Unit（该类型的 ID 搜索在现构建里不生效，但切类型会生效），
+    # 否则键盘导航会在上一个用例留下的列表（飞机/舰船/设施）里选行，拿到的 ID
+    # 根本不在 DataGroundUnit 里（R92 实测：选中 2381 = Generic RHIB）。
+    H.send(f"DB_NAVIGATE_ID Ground Unit {probe['id']}", timeout=20)
+    time.sleep(1.5)
     x, y = viewer["rect"]["X"], viewer["rect"]["Y"]
     # Windows 允许前台化的时机受输入焦点影响；短暂重试比直接判红更贴近真实条件，
     # 但重试耗尽后仍然拒绝发送全局输入（安全性不降级）。
