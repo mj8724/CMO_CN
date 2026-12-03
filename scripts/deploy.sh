@@ -7,7 +7,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GAME="G:/soft/steam/steamapps/common/Command - Modern Operations"
+GAME="${GAME_DIR:-D:/SteamLibrary/steamapps/common/Command - Modern Operations}"
 PY="${PY:-C:/Users/admin/Desktop/ga-admin-portable-windows-amd64-v0.2.29/python/python.exe}"
 ENGINE="$ROOT/build/CMOLocalizer.dll"
 DICTIONARY="$ROOT/dict/CMOLocalizer.json"

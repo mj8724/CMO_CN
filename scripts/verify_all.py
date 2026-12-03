@@ -35,7 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DICT = ROOT / "dict"
-GAME = Path(os.environ.get("GAME_DIR", "G:/soft/steam/steamapps/common/Command - Modern Operations"))
+GAME = Path(os.environ.get("GAME_DIR", "D:/SteamLibrary/steamapps/common/Command - Modern Operations"))
 SCEN = GAME / "Scenarios"
 HAN = re.compile(r"[\u4e00-\u9fff]")
 

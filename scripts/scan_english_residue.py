@@ -27,7 +27,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GAME = Path(os.environ.get("GAME_DIR", "G:/soft/steam/steamapps/common/Command - Modern Operations"))
+GAME = Path(os.environ.get("GAME_DIR", "D:/SteamLibrary/steamapps/common/Command - Modern Operations"))
 BUILD = ROOT / "build"
 CSC = Path("C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe")
 

@@ -8,7 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GAME="G:/soft/steam/steamapps/common/Command - Modern Operations"
+GAME="${GAME_DIR:-D:/SteamLibrary/steamapps/common/Command - Modern Operations}"
 WAIT="${1:-42}"
 
 taskkill //F //IM Command.exe >/dev/null 2>&1 || true

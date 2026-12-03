@@ -57,7 +57,7 @@ else
 fi
 
 # Build the scenario bundle before the installer, not during post-live packaging.
-GAME_SCEN="${GAME_DIR:-G:/soft/steam/steamapps/common/Command - Modern Operations}/Scenarios"
+GAME_SCEN="${GAME_DIR:-D:/SteamLibrary/steamapps/common/Command - Modern Operations}/Scenarios"
 if [[ -d "$GAME_SCEN" ]]; then
   "$PY" - "$GAME_SCEN" "$OUT/Scenarios_HTML.zip" <<'PYEOF'
 import pathlib, sys, zipfile
@@ -77,8 +77,8 @@ fi
 # Quick Battle form pages: generated from dict/quickbattle_html.json, then embedded
 # the same way as the scenario briefings. Without this the game renders the English
 # originals straight from QuickBattle/<entry>/Form.html in a WebBrowser.
-if [[ -d "${GAME_DIR:-G:/soft/steam/steamapps/common/Command - Modern Operations}/QuickBattle" ]]; then
-  GAME_DIR="${GAME_DIR:-G:/soft/steam/steamapps/common/Command - Modern Operations}"     QB_BUILD_DIR="$OUT" "$PY" "$ROOT/scripts/quickbattle_html.py" build
+if [[ -d "${GAME_DIR:-D:/SteamLibrary/steamapps/common/Command - Modern Operations}/QuickBattle" ]]; then
+  GAME_DIR="${GAME_DIR:-D:/SteamLibrary/steamapps/common/Command - Modern Operations}"     QB_BUILD_DIR="$OUT" "$PY" "$ROOT/scripts/quickbattle_html.py" build
 else
   [[ -f "$OUT/QuickBattle_HTML.zip" ]] || {
     echo "ERROR: missing QuickBattle_HTML.zip; candidate fixtures must provide their own bundle" >&2

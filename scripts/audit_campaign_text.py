@@ -38,7 +38,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DICT = ROOT / "dict/CMOLocalizer.json"
 GAME = Path(os.environ.get("GAME_DIR")
-            or "G:/soft/steam/steamapps/common/Command - Modern Operations")
+            or "D:/SteamLibrary/steamapps/common/Command - Modern Operations")
 
 HAN = re.compile(r"[\u4e00-\u9fff]")
 TAG = re.compile(r"<[^>]*>")

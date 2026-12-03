@@ -34,7 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-GAME = Path(os.environ.get("GAME_DIR", "G:/soft/steam/steamapps/common/Command - Modern Operations"))
+GAME = Path(os.environ.get("GAME_DIR", "D:/SteamLibrary/steamapps/common/Command - Modern Operations"))
 ENGINE = ROOT / "src/engine/CMOLocalizer.cs"
 DICT = ROOT / "dict/CMOLocalizer.json"
 REPORT = ROOT / "build/regression_report.json"

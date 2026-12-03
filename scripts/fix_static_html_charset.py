@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from localize_html_files import ensure_charset  # noqa: E402
 
 GAME = Path(os.environ.get("GAME_DIR")
-            or "G:/soft/steam/steamapps/common/Command - Modern Operations")
+            or "D:/SteamLibrary/steamapps/common/Command - Modern Operations")
 HAN = re.compile(r"[\u4e00-\u9fff]")
 
 

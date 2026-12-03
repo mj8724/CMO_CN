@@ -12,7 +12,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-ROOT = Path("G:/soft/steam/steamapps/common/Command - Modern Operations/DB/Descriptions")
+ROOT = Path("D:/SteamLibrary/steamapps/common/Command - Modern Operations/DB/Descriptions")
 
 LABEL = re.compile(r"^(OVERVIEW|DETAILS?|SPECIFICATIONS?|NOTES?|SOURCES?|Fact|IOC|Operators|Platforms?|"
                    r"Conflicts|Length|Diameter|Wingspan|Weight|Speed|Range|Guidance|Warhead|"
