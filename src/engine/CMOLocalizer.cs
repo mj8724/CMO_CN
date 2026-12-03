@@ -657,8 +657,8 @@ namespace CMOLocalizer
             {
                 if (PoolContentModeEnabled())
                 {
-                    // 偏移写入与内容键模式互斥：内容键模式由 PoolContentWorker 负责。
-                    Log("CoreDecryption: offset injection skipped — 内容键注入模式（按英文原文匹配，不写偏移槽位）。");
+                    // 盲写偏移与验证后写入互斥：写入由 PoolContentWorker（先取后写）负责。
+                    Log("CoreDecryption: offset injection skipped — 改由 PoolContentWorker 验证后写入。");
                     return true;
                 }
                 Type tDecrypt;
@@ -973,17 +973,26 @@ namespace CMOLocalizer
             {
                 Thread.Sleep(200);
             }
-            if (!PoolContentModeEnabled())
+            if (PoolOffsetModeExplicit())
             {
-                Log("PoolContent: 未启用（词典无 pool 分区或 CMO_POOL_MODE=offset）——沿用偏移键注入。");
+                Log("PoolContent: CMO_POOL_MODE=offset——沿用旧的盲写偏移通道（仅调试）。");
                 return;
             }
-            Log("PoolContent: 内容键注入启用（按英文原文匹配，不写偏移槽位），词表 " + poolTextMap.Count + " 条。");
+            if (!PoolContentModeEnabled())
+            {
+                Log("PoolContent: 未启用（词典无 pool 分区）——沿用偏移键注入。");
+                return;
+            }
+            Log("PoolContent: 字符串池注入启用——先解密验证再写，未命中交给内容键通道；词表 "
+                + poolTextMap.Count + " 条。");
+            int idlePasses = 0;
             while (true)
             {
                 try
                 {
+                    int seeded = idlePasses < 150 ? SeedVerifiedOffsets() : 0;
                     TranslateDecryptedPoolStrings();
+                    idlePasses = seeded > 0 ? 0 : idlePasses + 1;
                 }
                 catch (Exception ex)
                 {
@@ -991,6 +1000,89 @@ namespace CMOLocalizer
                 }
                 Thread.Sleep(400);
             }
+        }
+
+        private static readonly HashSet<int> poolSeedResolved = new HashSet<int>();
+        private static int poolSeedWritten = 0;
+        private static int poolSeedSkipped = 0;
+        private static MethodInfo poolGetter = null;
+
+        /// <summary>
+        /// 验证后写入（R92 核心）：用池类自己的访问器（形如 `static string f(int)`）按偏移
+        /// 取出**当前**字符串，只有它命中下发词表时才写入译文索引。
+        ///
+        /// 为什么不能盲写：偏移会随构建漂移（1900.27 实测），盲写会把中文写到别的槽位上——
+        /// 写坏 OS 版本检测串就直接 `TypeInitializationException` 启动崩。先取后写之后，
+        /// 错位的槽位自然被跳过（它的当前文本不在词表里），既不会写坏游戏，也不影响其余覆盖。
+        /// </summary>
+        private static int SeedVerifiedOffsets()
+        {
+            Type tDecrypt;
+            FieldInfo fStrings, fOffsets, fBuf;
+            byte[] buf;
+            string note;
+            if (!TryFindPool(out tDecrypt, out fStrings, out fOffsets, out buf, out fBuf, out note)) return 0;
+            if (poolGetter == null) poolGetter = FindPoolGetter(tDecrypt);
+            if (poolGetter == null)
+            {
+                if (poolSeedResolved.Count == 0)
+                {
+                    Log("PoolContent: 池类没有 (static string f(int)) 访问器——跳过预写，交给内容键通道。");
+                    poolSeedResolved.Add(-1);   // 只提示一次
+                }
+                return 0;
+            }
+
+            List<string> strList = (List<string>)fStrings.GetValue(null);
+            List<int> offList = (List<int>)fOffsets.GetValue(null);
+            if (strList == null || offList == null || offsetMap.Count == 0) return 0;
+
+            int seeded = 0;
+            foreach (KeyValuePair<int, string> kvp in offsetMap)
+            {
+                int off = kvp.Key;
+                if (poolSeedResolved.Contains(off)) continue;
+                if (off < 0 || off + 4 > buf.Length)
+                {
+                    poolSeedResolved.Add(off);
+                    continue;
+                }
+                string cur;
+                try { cur = (string)poolGetter.Invoke(null, new object[] { off }); }
+                catch (Exception) { poolSeedResolved.Add(off); continue; }
+                if (string.IsNullOrEmpty(cur)) continue;      // 尚未解密，下一轮再试
+
+                string zh;
+                if (!TryPoolTranslate(cur, out zh))
+                {
+                    // 当前串不在下发词表（配置键/路径/数据库版本/版本号…）——不碰。
+                    poolSeedResolved.Add(off);
+                    poolSeedSkipped++;
+                    continue;
+                }
+
+                lock (strList)
+                {
+                    int newIdx = strList.Count;
+                    strList.Add(zh);
+                    offList.Add(off);
+                    buf[off] = (byte)newIdx;
+                    buf[off + 1] = (byte)(newIdx >> 8);
+                    buf[off + 2] = (byte)(newIdx >> 16);
+                    buf[off + 3] = (byte)(newIdx >> 24);
+                }
+                poolSeedResolved.Add(off);
+                poolSeedWritten++;
+                seeded++;
+            }
+            if (seeded > 0)
+            {
+                Log(string.Format("PoolContent: verified-seed wrote {0} slots (total {1}/{2}, skipped {3}).",
+                    seeded, poolSeedWritten, offsetMap.Count, poolSeedSkipped));
+                RecordStatus("pool", string.Format("SEED written={0}/{1} skipped={2} class={3}",
+                    poolSeedWritten, offsetMap.Count, poolSeedSkipped, tDecrypt.Name));
+            }
+            return seeded;
         }
 
         private static int poolContentIndex = 0;
@@ -1047,6 +1139,164 @@ namespace CMOLocalizer
             if (zh == en) return false;
             if (IsForbiddenCodeOrEnum(en) || IsForbiddenCodeOrEnum(zh)) return false;
             return true;
+        }
+
+        /// <summary>
+        /// 只读探针：列出所有 ToolStrip 及其项的 Text/DisplayStyle/是否已换图，
+        /// 用于判定「工具条按钮英文」到底是词条没翻译还是画的是另一份数据（R92 诊断）。
+        /// </summary>
+        private static string HandleToolStripDump()
+        {
+            try
+            {
+                List<Form> forms = new List<Form>();
+                foreach (Form f in Application.OpenForms) forms.Add(f);
+                StringBuilder sb = new StringBuilder();
+                int strips = 0, items = 0, english = 0;
+                foreach (Form f in forms)
+                {
+                    if (f == null || f.IsDisposed) continue;
+                    foreach (Control c in AllControls(f))
+                    {
+                        ToolStrip ts = c as ToolStrip;
+                        if (ts == null) continue;
+                        strips++;
+                        sb.Append("strip ").Append(ts.Name).Append(" items=").Append(ts.Items.Count)
+                          .Append(" form=").Append(f.Name).Append('\n');
+                        foreach (ToolStripItem it in ts.Items)
+                        {
+                            items++;
+                            string text = it.Text ?? "";
+                            if (text.Length > 0 && !ContainsChinese(text)) english++;
+                            sb.Append("  [").Append(it.GetType().Name).Append("] \"")
+                              .Append(text.Replace("\n", " ")).Append("\" style=").Append(it.DisplayStyle)
+                              .Append(" img=").Append(it.Image != null ? "y" : "n")
+                              .Append(" tip=\"").Append((it.ToolTipText ?? "").Replace("\n", " ")).Append("\"\n");
+                        }
+                    }
+                }
+                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CMOLocalizer_ToolStrips.txt");
+                File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+                Log(string.Format("TS_DUMP: {0} strips, {1} items ({2} still English) -> {3}", strips, items, english, path));
+                return "{\"status\":\"ok\",\"strips\":" + strips + ",\"items\":" + items
+                     + ",\"english\":" + english + ",\"file\":\"" + JsonEsc(path) + "\"}";
+            }
+            catch (Exception ex)
+            {
+                return "{\"status\":\"error\",\"message\":\"" + JsonEsc(ex.Message) + "\"}";
+            }
+        }
+
+        /// <summary>
+        /// 只读探针（R92）：列出字符串池类的方法签名。
+        /// 目的是找到「按偏移取出当前字符串」的访问器——有了它就能在写池前逐条验证，
+        /// 不必再赌「跨构建零漂移」。
+        /// </summary>
+        private static string HandlePoolMethods()
+        {
+            try
+            {
+                Type tDecrypt;
+                FieldInfo fStrings, fOffsets, fBuf;
+                byte[] buf;
+                string note;
+                if (!TryFindPool(out tDecrypt, out fStrings, out fOffsets, out buf, out fBuf, out note))
+                {
+                    return "{\"status\":\"error\",\"message\":\"" + JsonEsc(note) + "\"}";
+                }
+                StringBuilder sb = new StringBuilder();
+                sb.Append("pool class: ").Append(tDecrypt.FullName).Append('\n');
+                BindingFlags bf = BindingFlags.Static | BindingFlags.Instance
+                                  | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly;
+                foreach (MethodInfo m in tDecrypt.GetMethods(bf))
+                {
+                    StringBuilder ps = new StringBuilder();
+                    foreach (ParameterInfo pi in m.GetParameters())
+                    {
+                        if (ps.Length > 0) ps.Append(", ");
+                        ps.Append(pi.ParameterType.Name).Append(' ').Append(pi.Name);
+                    }
+                    sb.Append(m.IsStatic ? "static " : "inst   ")
+                      .Append(m.ReturnType.Name).Append(' ').Append(m.Name)
+                      .Append('(').Append(ps).Append(")\n");
+                }
+                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CMOLocalizer_PoolMethods.txt");
+                File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+                Log("POOL_METHODS: wrote " + path);
+                return "{\"status\":\"ok\",\"file\":\"" + JsonEsc(path) + "\"}";
+            }
+            catch (Exception ex)
+            {
+                return "{\"status\":\"error\",\"message\":\"" + JsonEsc(ex.Message) + "\"}";
+            }
+        }
+
+        /// <summary>
+        /// 只读探针：按偏移取出「当前字符串」。用于验证池访问器能否用反射调用，
+        /// 以及核对某个偏移在当前构建里到底是什么串（R92 漂移取证）。
+        /// 参数：逗号分隔的偏移列表。
+        /// </summary>
+        private static string HandlePoolGet(string arg)
+        {
+            try
+            {
+                Type tDecrypt;
+                FieldInfo fStrings, fOffsets, fBuf;
+                byte[] buf;
+                string note;
+                if (!TryFindPool(out tDecrypt, out fStrings, out fOffsets, out buf, out fBuf, out note))
+                {
+                    return "{\"status\":\"error\",\"message\":\"" + JsonEsc(note) + "\"}";
+                }
+                MethodInfo getter = FindPoolGetter(tDecrypt);
+                if (getter == null)
+                {
+                    return "{\"status\":\"error\",\"message\":\"no (static string f(int)) accessor on pool class\"}";
+                }
+                StringBuilder sb = new StringBuilder();
+                sb.Append("{\"status\":\"ok\",\"getter\":\"").Append(JsonEsc(getter.Name)).Append("\",\"items\":[");
+                bool first = true;
+                foreach (string part in arg.Split(','))
+                {
+                    string trimmed = part.Trim();
+                    int off;
+                    if (!int.TryParse(trimmed, out off)) continue;
+                    string value = null;
+                    string error = null;
+                    try { value = (string)getter.Invoke(null, new object[] { off }); }
+                    catch (Exception ex) { error = ex.InnerException != null ? ex.InnerException.Message : ex.Message; }
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append("{\"offset\":").Append(off)
+                      .Append(",\"value\":").Append(value == null ? "null" : "\"" + JsonEsc(value) + "\"")
+                      .Append(",\"error\":").Append(error == null ? "null" : "\"" + JsonEsc(error) + "\"")
+                      .Append('}');
+                }
+                sb.Append("]}");
+                return sb.ToString();
+            }
+            catch (Exception ex)
+            {
+                return "{\"status\":\"error\",\"message\":\"" + JsonEsc(ex.Message) + "\"}";
+            }
+        }
+
+        /// <summary>
+        /// 池类的「按偏移取字符串」访问器：静态、返回 string、只收一个 int 参数。
+        /// 形如 `static String iX38Xvt6D(Int32)`。找不到就退回内容键轮询。
+        /// </summary>
+        private static MethodInfo FindPoolGetter(Type tDecrypt)
+        {
+            if (tDecrypt == null) return null;
+            BindingFlags bf = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly;
+            foreach (MethodInfo m in tDecrypt.GetMethods(bf))
+            {
+                if (m.ReturnType != typeof(string)) continue;
+                ParameterInfo[] ps = m.GetParameters();
+                if (ps.Length != 1 || ps[0].ParameterType != typeof(int)) continue;
+                return m;
+            }
+            return null;
         }
 
         /// <summary>
@@ -8215,6 +8465,21 @@ namespace CMOLocalizer
             if (cmd == "POOL_DUMP")
             {
                 return HandlePoolDump();
+            }
+
+            if (cmd == "POOL_METHODS")
+            {
+                return HandlePoolMethods();
+            }
+
+            if (cmd == "POOL_GET")
+            {
+                return HandlePoolGet(arg);
+            }
+
+            if (cmd == "TS_DUMP")
+            {
+                return HandleToolStripDump();
             }
 
             if (cmd == "WPF_DUMP" || cmd == "DUMP_COMBOS" || cmd == "DUMP_LISTS" || cmd == "XLATE_BATCH")

@@ -1328,10 +1328,12 @@ def _build_adaptation_probe(H, r: Runner, pid: int | None) -> None:
     ③ 状态栏/HUD 关键偏移在当前池里确实是中文（POOL_DUMP 导出后核对）。
     另抽 3 个消息日志模板断言已规则化（R31/T5）。
 
-    R92 起注入有两条通道：
-      - 内容键（默认）：按游戏解密出的英文原文匹配词条，日志有「内容键注入启用」+ PoolContent translated；
-      - 偏移键（CMO_POOL_MODE=offset 调试口）：日志有 pre-populated。
-    两条通道都接受；判据只看「池里是否真的出现中文」，因此对偏移漂移不敏感。
+    R92 起注入有两条通道（同一条线程内配合）：
+      - 验证后写入（默认）：先用池类访问器取当前字符串，命中词表才写槽位，
+        日志有「字符串池注入启用」+ `verified-seed wrote`；
+      - 内容键补充：解密后就地改写，日志有 `PoolContent: translated`；
+      - 旧盲写通道（CMO_POOL_MODE=offset 调试口）日志有 pre-populated。
+    判据只看「池里是否真的出现中文」，因此对偏移漂移不敏感。
     """
     name = "L-build-adaptation"
     title = "R31/R92 游戏构建号一致 + 字符串池注入生效（状态栏中文/日志模板）"
@@ -1340,7 +1342,9 @@ def _build_adaptation_probe(H, r: Runner, pid: int | None) -> None:
     game_build = (ROOT / "GAME_BUILD").read_text(encoding="utf-8").strip()
 
     legacy = 'Successfully pre-populated' in tail and 'offset injection disabled' not in tail
-    content = 'PoolContent: 内容键注入启用' in tail and 'PoolContent: translated' in tail
+    content = ('PoolContent: 字符串池注入启用' in tail
+               and 'verified-seed wrote' in tail
+               and 'PoolContent: translated' in tail)
     injected = legacy or content
     sentinel = f'GameBuild: detected game internal build {game_build}' in tail
     warned = 'GameBuild: 警告！' in tail
@@ -1388,7 +1392,7 @@ def _build_adaptation_probe(H, r: Runner, pid: int | None) -> None:
     log_bad = [k for k, (src, need) in patterns.items() if need not in got_out.get(src, "")]
 
     ok = injected and sentinel and not warned and not pool_miss and not log_bad
-    mode = '内容键' if content else ('偏移键' if legacy else '无')
+    mode = '验证后写入' if content else ('偏移盲写' if legacy else '无')
     detail = (f"注入={mode}，构建号哨兵={'ok' if sentinel else 'MISSING'}"
               f"（声明 {game_build}{'，已告警不一致' if warned else ''}），"
               f"池内中文 {len(pool_hits)}/{len(pool_hits) + len(pool_miss)}"

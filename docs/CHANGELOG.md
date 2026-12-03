@@ -1,31 +1,38 @@
 # 变更记录
 
-## v4.4.0 — 适配游戏 1900.27：字符串池改为按内容注入，偏移漂移不再写坏游戏（R92）
+## v4.4.0 — 适配游戏 1900.27：池注入改为「先解密验证再写」，更新还原的资产重新落地（R92）
 
 > 适配游戏内部版本：**1900.27**（游戏已从 1900.24 升到 1900.27，本版按新构建号声明适配）。
 
 ### 修复
 - **游戏更新后汉化整体失效**：Steam 更新抹掉了 `Command.exe.config` 里的 CLR 注入项
-  （`appDomainManagerType/Assembly`），引擎根本没被加载。安装/部署会重新写入。
+  （`appDomainManagerType/Assembly`），引擎根本没被加载；安装/部署会重新写入。
 - **本构建的字符串池偏移已漂移，按旧偏移注入会把游戏写崩**：实测 1900.27 池表 7,288 条中
   113 条同偏移已是别的文本（列表型条目整组移位）。把中文写到错位槽位后，游戏在
   `Command.Client` 静态构造函数里解析到被改坏的字符串，启动直接
-  `TypeInitializationException`。**注入机制改为「按内容键」**：读游戏自己解密出的英文原文，
-  命中词库就地改写，不再写偏移槽位——偏移漂移从此不可能再写坏别的串。
-  （旧偏移通道保留为 `CMO_POOL_MODE=offset` 的调试退路，默认不再使用。）
+  `TypeInitializationException`。**注入改为「先解密验证再写」**：用池类的按偏移访问器取出
+  **当前**字符串，只有它命中下发词表时才写译文索引——错位槽位自然被跳过，不再可能写坏
+  别的串（实测 5,175 个槽位写入、75 条跳过）。尚未解密的串由「内容键」通道在解密后就地
+  改写兜底（旧盲写通道保留为 `CMO_POOL_MODE=offset` 调试口，默认不再使用）。
+- **工具条退回英文**：13 个按钮画的是「中文文字位图」（引擎从 `Symbols\Menu` 预加载），
+  更新把 28 张图全部换回英文原图。`deploy.sh` 现在会重建这批中文按钮图。
+- **各战役简报正文退回英文**：更新重写了 `Scenarios` 下的 338 个简报 HTML。
+  新增 1900.27 段落 370 条译文的词源 `dict/src/adapt_1900_27_texts.json`，
+  `localize_html_files.py` 重出载荷后 `audit_campaign_text.py --check` 全绿（13 个战役 0 残留）。
 
 ### 新增
-- **只读诊断开关 `CMO_NO_POOL_INJECT=1`**：跳过注入但仍可 `POOL_DUMP`，构建更新后可先取证
-  再决定是否写池（此前「注入即崩」连证据都取不到）。
-- **1900.27 新增简报/教程正文补译**：`dict/src/adapt_1900_27_texts.json`（Chains Of War
-  「7. Okinawa Bound」「9. Korean Ground Game」、Desert Storm 与教程消息页的新增段落）。
+- 只读诊断：`CMO_NO_POOL_INJECT=1`（跳过注入但仍可 `POOL_DUMP/POOL_GET`）、
+  `POOL_METHODS`（列出池类方法签名，找按偏移访问器）、`POOL_GET <offsets>`
+  （按偏移取当前字符串，漂移取证）、`TS_DUMP`（工具条项/中文按钮图状态）。
+  构建更新后可先取证，再决定写不写池。
 
 ### 内部
-- 词典新增 `pool` 分区（英文→译文 8,760 条），与 `offsets` 同一批安全过滤（display 桶、
-  排除 INI 键/目录名、过形状安全判定），供内容键注入使用；排在已知分区之前，旧引擎照旧忽略。
+- 词典新增 `pool` 分区（英文→译文 8,760 条），与 `offsets` 同一批安全过滤
+  （display 桶、排除 INI 键/目录名、过形状安全判定），排在已知分区之前，旧引擎照旧忽略。
 - 游戏库路径迁移（`G:\soft\steam` → `D:\SteamLibrary`）：28 个脚本默认值更新，
   `deploy.sh` / `verify_launch.sh` / `cmocmd.sh` 支持 `GAME_DIR` 覆盖。
-- 静态门禁新增 `R92-static-pool-content`；`L-build-adaptation` 判据同时接受内容键/偏移键两条通道。
+- 静态门禁新增 `R92-static-pool-content`；`L-build-adaptation` 判据同时接受
+  「验证后写入 / 内容键 / 旧盲写」三种日志标记。
 
 ## v4.3.1 — 系列战役补译、地图补齐省/州级标签、排障自检文件（R83–R90）
 
