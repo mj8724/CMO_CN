@@ -513,6 +513,11 @@
 | `scripts/verify_tutorials_v413.py` | v4.1.3 专用静态回归（版本已过） |
 
 ---
+### 13.3 社区贡献数据（待接入）
+
+| 路径 | 说明 |
+|---|---|
+| `dict/src/scenario_intros_exact.json` | 剧本简介文本节点精确键（788 条） |
 
 ## 14. 常见任务 → 该改哪里
 
