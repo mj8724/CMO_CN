@@ -47,8 +47,10 @@ def fixture():
         (root / "VERSION").write_text("fixture-only\n", encoding="utf-8", newline="\n")
         put(dictionary / "glossary.json", {})
         put(dictionary / "strings_pool.json", {})
+        # Only the small source fixtures lack the reviewed map and its WWP inputs.
         with patch.multiple(builder, ROOT=root, DICT=dictionary, SRC=source,
-                            MAIN=dictionary / "CMOLocalizer.json"):
+                            MAIN=dictionary / "CMOLocalizer.json",
+                            load_reviewed_map=lambda root, places: {}):
             yield root, dictionary, source
 
 

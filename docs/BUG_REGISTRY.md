@@ -3830,3 +3830,11 @@ PR #8 的后续审查发现，旧版无地图安装器可以完成 DLL 和词典
 卸载时对本地服务能返回的坐标重新渲染，含全透明结果。仅在 PNG 的 SHA-256 相同时清理或恢复原图。无记录路径按服务的数字格式、0 至 22 级和各级坐标范围筛选，已有清单的离线瓦片继续按记录处理。判断缓存归属时，要覆盖服务实际返回的所有图像，也要限制可推断归属的路径。
 
 运行 `scripts/test_map_cache_migration.ps1`，用回环 HTTP 获取两张逐像素透明的瓦片，模拟游戏在安装后写入。修复前有备份的原图被遮住。修复后有备份时还原，无备份时删除。相同字节的 `23/0/0.png` 和 `22/+1/0.png` 均保留，有记录的 30 级离线瓦片正常还原。另用 `scripts/test_map_label_rollback.ps1` 验证 16 组回退场景。
+
+### R103 地图输入缺失导致 R58 词典测试中断
+
+复查 PR #8 时，`src/tests/DictionarySourceTests.py --fixtures` 在首次构建时找不到 `dict/placenames/reviewed_map.json`。R88 补充标注接入后，词典构建会读取地图数据、核验记录和 WWP 文件，R58 的临时目录仅准备了词条输入。
+
+仅在最小词典样本中把地图加载结果设为空对象。正式构建和真实词典重建仍读取并校验全部地图输入。新增构建依赖时，应同时检查隔离样本能否独立运行。
+
+执行 `python -B src/tests/DictionarySourceTests.py --fixtures`，17 项断言全部通过。另运行 `python -B scripts/test_reviewed_map.py`，6 项真实地图校验通过。
