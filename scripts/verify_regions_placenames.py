@@ -58,6 +58,12 @@ def collect_problems() -> tuple[list[str], dict]:
         seen.add(key)
     if len(rows) < MIN_ENTRIES:
         problems.append(f"条数 {len(rows)} 少于下限 {MIN_ENTRIES}（防止整段数据被误删）")
+    names = {(row.get("region"), row.get("name"), row.get("type")): row.get("zh") for row in rows}
+    for key, zh in ((("RUS", "Altay", "Territory"), "阿尔泰边疆区"),
+                    (("RUS", "Gorno-Altay", "Republic"), "阿尔泰共和国"),
+                    (("IDN", "Bali", "Province"), "巴厘省")):
+        if names.get(key) != zh:
+            problems.append(f"{key[0]} 行政区 {key[1]} ({key[2]}) 应显示为{zh}")
 
     summary = {"source_entries": len(rows)}
     if not DICT.is_file():

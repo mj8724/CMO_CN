@@ -277,11 +277,6 @@ namespace CMOLocalizer
                 dialogDismissThread.IsBackground = true;
                 dialogDismissThread.Start();
 
-                // 内容键注入（R92）：按游戏已解密的英文原文查词后就地改写译文。
-                // 偏移键注入依赖「跨构建零漂移」，1900.27 实测已漂移，会把中文写到别的槽位并写崩启动。
-                Thread poolThread = new Thread(PoolContentWorker);
-                poolThread.IsBackground = true;
-                poolThread.Start();
             }
             catch (Exception ex)
             {
@@ -334,7 +329,7 @@ namespace CMOLocalizer
             }
         }
 
-        private static readonly List<CMOShared.MapLabelPlace> mapPlaces = new List<CMOShared.MapLabelPlace>();
+        private static CMOShared.MapLabelIndex mapLabels;
         private sealed class TileClient
         {
             public readonly TcpClient Client;
@@ -348,6 +343,8 @@ namespace CMOLocalizer
         }
 
         private static TcpListener tileListener = null;
+        private static string localLabelUrl;
+        private const string LabelRoot = "warfaresims.slitherine.com/MapTiles/Labels/";
         private const int TILE_CLIENT_TIMEOUT_MS = 1500;
         private const int TILE_WORKERS = 4;
         private const int TILE_QUEUE_CAPACITY = 64;
@@ -359,44 +356,17 @@ namespace CMOLocalizer
         {
             try
             {
-                string synWwp = Path.Combine(baseDir, @"WW\PlacenameSets\Synoptic\0000_0000.wwp");
-                string citWwp = Path.Combine(baseDir, @"WW\PlacenameSets\Cities\0000_0000.wwp");
-                Action<string, int> loadWwp = (path, lvl) =>
-                {
-                    if (!File.Exists(path)) return;
-                    try
-                    {
-                        using (BinaryReader br = new BinaryReader(File.OpenRead(path), Encoding.UTF8))
-                        {
-                            int count = br.ReadInt32();
-                            for (int i = 0; i < count; i++)
-                            {
-                                string name = br.ReadString();
-                                float lat = br.ReadSingle();
-                                float lon = br.ReadSingle();
-                                br.ReadUInt32();
-                                mapPlaces.Add(new CMOShared.MapLabelPlace { Name = name, Lat = lat, Lon = lon, Level = lvl });
-                            }
-                        }
-                    }
-                    catch { }
-                };
-
-                loadWwp(synWwp, 0);
-                loadWwp(citWwp, 1);
-
-                // 省/州级标签（R88）：原版 Stamen 标签层里有省级名字，而两套 WWP 只有
-                // 城市与国家，重绘后省级标签整体消失。数据放在词典 `places` 分区（不新增资产）。
+                string dictPath = Path.Combine(baseDir, "CMOLocalizer.json");
+                mapLabels = CMOShared.MapLabelIndex.Load(baseDir, dictPath);
                 try
                 {
-                    string dictPath = Path.Combine(baseDir, "CMOLocalizer.json");
-                    List<CMOShared.MapLabelPlace> regions = CMOShared.MapLabelRegions.LoadFromDictionary(dictPath);
-                    if (regions.Count > 0) mapPlaces.AddRange(regions);
-                    Log("Region labels: " + regions.Count + " 省/州级标签已并入（原版深度对齐）。");
+                    int rewritten = CMOShared.MapLabelCache.Refresh(baseDir, mapLabels, false);
+                    RecordStatus("label_cache", "refreshed=" + rewritten + " fingerprint=" + mapLabels.Fingerprint);
                 }
-                catch (Exception regionError)
+                catch (Exception cacheError)
                 {
-                    Log("Region labels failed: " + regionError.GetBaseException().Message);
+                    Log("Label cache refresh failed: " + cacheError.GetBaseException().Message);
+                    RecordStatus("label_cache", "refresh failed: " + cacheError.GetBaseException().Message);
                 }
 
                 tileListener = new TcpListener(IPAddress.Loopback, 0);
@@ -407,8 +377,8 @@ namespace CMOLocalizer
                 offsetMap[1789870] = localUrl;
                 offsetMap[21564] = "zh-CN";
                 offsetMap[62636] = "zh-CN";
-                Log("LocalTileServer started on " + localUrl + " with " + mapPlaces.Count + " Chinese landmarks.");
-                RecordStatus("label_server", localUrl + " landmarks=" + mapPlaces.Count);
+                Log("LocalTileServer started on " + localUrl + " with map fingerprint " + mapLabels.Fingerprint);
+                RecordStatus("label_server", localUrl + " fingerprint=" + mapLabels.Fingerprint);
 
                 // Game downloads also use the CLR pool. Keep both accepting and
                 // serving independent, with bounded workers and queued sockets.
@@ -444,6 +414,7 @@ namespace CMOLocalizer
                 serverThread.IsBackground = true;
                 serverThread.Name = "CMO Chinese map tiles";
                 serverThread.Start();
+                localLabelUrl = localUrl;
             }
             catch (Exception ex)
             {
@@ -524,12 +495,7 @@ namespace CMOLocalizer
 
         private static byte[] RenderChineseTileBytes(int z, int x, int y, out int candidates, out int rendered)
         {
-            using (Bitmap bitmap = CMOShared.MapLabelRenderer.RenderTile(mapPlaces, z, x, y, out candidates, out rendered))
-            using (var stream = new MemoryStream())
-            {
-                bitmap.Save(stream, ImageFormat.Png);
-                return stream.ToArray();
-            }
+            return CMOShared.MapLabelRenderer.RenderTileBytes(mapLabels, z, x, y, out candidates, out rendered);
         }
 
         /// <summary>
@@ -598,8 +564,11 @@ namespace CMOLocalizer
                 uiThread.IsBackground = true;
                 uiThread.Start();
 
-                // 地图端点仍须先写入 URL 偏移；其数据准备不再阻塞界面发现。
+                // R92 只遍历新增的内容。词典与地图端点都已初始化后再开始，避免漏过已读的原版地址。
                 StartLocalTileServer(baseDir);
+                Thread poolThread = new Thread(PoolContentWorker);
+                poolThread.IsBackground = true;
+                poolThread.Start();
 
                 // 池注入要等到游戏的解密类/字段真正就绪：先 500ms 密集重试 2 分钟，
                 // 之后降到 15s 一次但**永不放弃**。报告人那台机器上池注入整体没生效
@@ -968,11 +937,8 @@ namespace CMOLocalizer
 
         private static void PoolContentWorker()
         {
-            // 词典由 HookWorker 装载，这里等它就绪后再决定走哪条路。
-            for (int i = 0; i < 100 && poolTextMap.Count == 0 && !PoolOffsetModeExplicit(); i++)
-            {
-                Thread.Sleep(200);
-            }
+            string skipInject = Environment.GetEnvironmentVariable("CMO_NO_POOL_INJECT");
+            if (!string.IsNullOrEmpty(skipInject) && skipInject != "0") return;
             if (PoolOffsetModeExplicit())
             {
                 Log("PoolContent: CMO_POOL_MODE=offset——沿用旧的盲写偏移通道（仅调试）。");
@@ -1133,6 +1099,12 @@ namespace CMOLocalizer
         /// </summary>
         private static bool TryPoolTranslate(string en, out string zh)
         {
+            // 地图地址由已启动的本地服务提供，不进入普通译文表。只匹配原版标签层的完整基址。
+            if (localLabelUrl != null && (en == "http://" + LabelRoot || en == "https://" + LabelRoot))
+            {
+                zh = localLabelUrl;
+                return true;
+            }
             zh = null;
             if (en.Length < 2 || en.Length > 400) return false;
             if (!poolTextMap.TryGetValue(en, out zh) || string.IsNullOrEmpty(zh)) return false;

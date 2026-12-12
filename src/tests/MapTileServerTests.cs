@@ -296,6 +296,22 @@ class MapTileServerTests
         Console.WriteLine("BATCH 8 simultaneous + 20 sequential, sampled logs=" + entries);
     }
 
+    private static void CheckLabelUrl(Type type, BindingFlags flags, string expected)
+    {
+        MethodInfo translate = type.GetMethod("TryPoolTranslate", flags);
+        const string root = "warfaresims.slitherine.com/MapTiles/Labels/";
+        foreach (string source in new[] { "http://" + root, "https://" + root,
+            "http://" + root + "9/297/256.png", "http://example.invalid/MapTiles/Labels/",
+            "http://warfaresims.slitherine.com/MapTiles/Terrain/", "en-US" })
+        {
+            object[] values = { source, null };
+            bool translated = (bool)translate.Invoke(null, values);
+            bool match = expected != null && (source == "http://" + root || source == "https://" + root);
+            Require(translated == match && (!match || (string)values[1] == expected),
+                    "Unexpected content lookup for " + source);
+        }
+    }
+
     public static int Main(string[] args)
     {
         TcpListener listener = null;
@@ -305,10 +321,12 @@ class MapTileServerTests
             Type type = Assembly.LoadFrom(Path.GetFullPath(args[0])).GetType("CMOLocalizer.CustomAppDomainManager", true);
             BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
             type.GetField("logPath", flags).SetValue(null, Path.Combine(args[1], "map_service.log"));
+            CheckLabelUrl(type, flags, null);
             type.GetMethod("StartLocalTileServer", flags).Invoke(null, new object[] { args[1] });
             listener = (TcpListener)type.GetField("tileListener", flags).GetValue(null);
             Require(listener != null, "Tile service did not start");
             port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            CheckLabelUrl(type, flags, "http://127.0.0.1:" + port + "/MapTiles/Labels/");
             tilePath = KnownTile(args[1], "Synoptic", 3);
             if (args[2] == "starvation") Starvation();
             else if (args[2] == "protocol") Protocol(args[1]);

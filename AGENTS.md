@@ -30,6 +30,12 @@
 
 ## 3. 构建与验证
 
+### 地图源数据
+
+- 在 `dict/placenames/reviewed_map.json` 维护新增实体、逐级排版、符号与原地名的关联。译名出处、原图字框及原成员身份在 `dict/placenames/reviewed_map_evidence.json` 对应记录中同步维护。
+- 原有城市和宏观地名保留各自 WWP 的成员顺序，省州引用构建后词典 `places` 的实际下标。新增同级关联时，核对实体位置、原文和存在的中文排版。
+- 在仓库根目录运行 `python -B scripts/build_dict.py` 生成 `dict/CMOLocalizer.json`，再按[地图数据维护](docs/MAP_TILE_SOURCES.md)核对构建、动态显示和缓存回归。
+
 ```bash
 bash scripts/build.sh                # 编译 + build_dict
 bash scripts/deploy.sh               # 装进游戏目录
