@@ -1,5 +1,5 @@
 {
-  "runtime_sha256": "a3eb7777b44a555ab0e8e81affb6769a18515be9c4f944d0d6cfe6cb1f8cdbde",
+  "runtime_sha256": "c79db5fb3ad8bb66ee75256ac677b34a99388368091cad5c1c8d107f18914c6c",
   "legacy_git": "52ee827d13f8fd41c10fe1c11a6f806f8cc8abbf",
   "legacy_manifest_sha256": "1db451ec3c7dcd2cd43f336450a89631f252a013b1ffdb6bb9ea6b64570b82e2",
   "legacy_pack_sha256": "53ad07514af119213c38b3170af11707d05a8788d976dd5a087c38e6412d6bca",
@@ -84,7 +84,8 @@
     [12918,"Cities",1632,[["other_source_zoom","Jember","AP-Indonesia-Closure-z6-49-32","AP-Z6C-I-024",6]],"EI08-S-23 采用 Natural Earth 聚落点 1159148391 的 Jember。原审注明县为同一 GeoNames 实体中文名所带后缀，不据此推定为县域。Cities:1632 记 GN 1642588 Jember，六级已承接同名印次。","https://www.naturalearthdata.com/","https://www.wikidata.org/wiki/Q17347332","ne:1159148391",[113.687314,-8.172694],[113.69953155517578,-8.172109603881836]],
     [12578,"Cities",920,[["upstream_source","https://www.geonames.org/2037078/"]],"七级 HH5-S-04 采用 Natural Earth 聚落名 Hailar District，八级 NEA11-N005 同名。Cities:920 核名记录明确从「海拉尔区」取简名海拉尔，所指相同。","https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/","https://www.geonames.org/2037078/",null,[119.811401367,49.228360141],[119.69999694824219,49.20000076293945]],
     [12150,"Cities",920,[["upstream_source","https://www.geonames.org/2037078/"]],"八级 NEA11-N005 采用 Natural Earth 聚落名 Hailar District，七级 HH5-S-04 同名。Cities:920 核名记录明确从「海拉尔区」取简名海拉尔，所指相同。","https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/","https://www.geonames.org/2037078/",null,[119.814147949,49.23374078],[119.69999694824219,49.20000076293945]],
-    [13267,"Cities",4179,[["other_source_zoom","Ho Chi Minh City","AP-Southern-Asia-z6-41-27","AP-S6-111",6],["other_source_zoom","Ho Chi Minh City","EA-SEAsia-z7-99-58-3-6","SEA7-047-Ho-Chi-Minh-City-Saigon",7],["other_source_zoom","Ho Chi Minh City","SEA8-MekongNorth-z8-202-120","SEA8-MekongNorth-z8-202-120-13-name",8]],"九级原图明确写作 Ho Chi Minh City Saigon。中国驻胡志明市总领馆转载的当地市领导文章证实西贡为胡志明市旧称。六至八级的同名印次已承接 Cities:4179（GN 1566083）。保留九级两行全称胡志明市（西贡）。","https://hochiminhcity.china-consulate.gov.cn/bak/zytztg/202507/t20250701_11662419.html","https://www.geonames.org/1566083/",null,[106.703338623,10.77125401],[106.62964630126953,10.823019981384277]]
+    [13267,"Cities",4179,[["other_source_zoom","Ho Chi Minh City","AP-Southern-Asia-z6-41-27","AP-S6-111",6],["other_source_zoom","Ho Chi Minh City","EA-SEAsia-z7-99-58-3-6","SEA7-047-Ho-Chi-Minh-City-Saigon",7],["other_source_zoom","Ho Chi Minh City","SEA8-MekongNorth-z8-202-120","SEA8-MekongNorth-z8-202-120-13-name",8]],"九级原图明确写作 Ho Chi Minh City Saigon。中国驻胡志明市总领馆转载的当地市领导文章证实西贡为胡志明市旧称。六至八级的同名印次已承接 Cities:4179（GN 1566083）。保留九级两行全称胡志明市（西贡）。","https://hochiminhcity.china-consulate.gov.cn/bak/zytztg/202507/t20250701_11662419.html","https://www.geonames.org/1566083/",null,[106.703338623,10.77125401],[106.62964630126953,10.823019981384277]],
+    [8823,"Cities",793,[["upstream_source","gn:1809061"]],"AP-E8-036 与 WWP 同引 GN 1809061。原图城市点与旧点相距 1.44 像素，旧市于 1994 年撤市设区，按原图的 Jiaojiang District 保留椒江区。仅承接八级印字，保留原始居民点和其他级别。建制沿革见 https://zjjcmspublic.oss-cn-hangzhou-zwynet-d01-a.internet.cloud.zj.gov.cn/jcms_files/jcms1/web2432/site/attach/0/428d9f4a04da482bbffc2d1698b64f82.pdf#page=13","https://www.geonames.org/1809061/","https://www.geonames.org/1809061/",null,[121.440124512,28.673720702],[121.44277954101562,28.680280685424805]]
   ],
   "retained_footprints": [
     [[167,219,229,234],"2426e7fae5eb589079baf21256845ca11240935b944e6b95d41a9ba60f0a4853"],
@@ -590,6 +591,7 @@
     ["Cities",789,"汉中",33.07278060913086,107.03028106689453],
     ["Cities",790,"杭州",30.293649673461914,120.16142272949219],
     ["Cities",792,"邯郸",36.60055923461914,114.46778106689453],
+    ["Cities",793,"椒江",28.680280685424805,121.44277954101562],
     ["Cities",796,"海口",20.04582977294922,110.34166717529297],
     ["Cities",798,"贵阳",26.583330154418945,106.71666717529297],
     ["Cities",799,"桂林",25.281940460205078,110.28639221191406],

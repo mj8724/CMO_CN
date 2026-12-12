@@ -117,6 +117,10 @@ internal static class MapLabelHistorySmoke
         Require(Label(map, innerMongolia, 7, 104, 47, "集宁") != Label(map, shandong, 7, 105, 50, "济宁"),
                 "Jining in Inner Mongolia and Shandong resolved to the same label");
         Legacy(innerMongolia, "Cities:904", 0, "7/104/47");
+        var jiaojiang = HistoryTrace.Draw(map, 8, 214, 106);
+        Label(map, jiaojiang, 8, 214, 106, "椒江区");
+        Legacy(jiaojiang, "Cities:793", 0, "8/214/106");
+        Legacy(HistoryTrace.Draw(map, 9, 428, 213), "Cities:793", 1, "9/428/213");
         var jining = HistoryTrace.Draw(map, 9, 416, 191);
         Label(map, jining, 9, 416, 191, "集宁");
         Legacy(jining, "Cities:904", 0, "9/416/191");
