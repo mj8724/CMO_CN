@@ -77,7 +77,9 @@ REQUIRED_SOURCES = [
     "docs/RELEASE_MANIFEST.md",
     "docs/AUTO_UPDATE_DESIGN.md",
 ]
+LEGACY_MAP_RECEIPTS = "src/installer/legacy_map_receipts.tsv.gz"
 REQUIRED_ASSETS = [
+    LEGACY_MAP_RECEIPTS,
     "assets/placenames/Synoptic.wwp",
     "assets/placenames/Cities.wwp",
     "assets/launcher/stringsChinese.resx",
@@ -407,11 +409,17 @@ def placename_payload_problems(setup: Path | None, pack: Path | None,
     """
     wanted = placename_asset_hashes(root)
     problems: list[str] = []
-    if not wanted:
+    receipts = (ROOT if root is None else Path(root)) / LEGACY_MAP_RECEIPTS
+    if not wanted and not receipts.is_file():
         return problems
     if setup is not None:
         names = tuple(resource for resource, set_name in PLACENAME_RESOURCES if set_name in wanted)
-        embedded = embedded_resource_hashes(setup, names)
+        # 旧地图缓存清单只内嵌在安装器中，绿色包直接复用同一个安装器。
+        embedded = embedded_resource_hashes(setup, (*names, "LEGACY_MAP_RECEIPTS"))
+        if not receipts.is_file():
+            problems.append(f"缺少旧版地图缓存校验清单 {LEGACY_MAP_RECEIPTS}")
+        elif embedded.get("LEGACY_MAP_RECEIPTS") != sha256(receipts):
+            problems.append(f"安装器内嵌 LEGACY_MAP_RECEIPTS 与 {LEGACY_MAP_RECEIPTS} 不一致")
         for resource, set_name in PLACENAME_RESOURCES:
             if set_name in wanted and embedded.get(resource) != wanted[set_name]:
                 problems.append(f"安装器内嵌 {resource} 与 assets/placenames/{set_name}.wwp 不一致")

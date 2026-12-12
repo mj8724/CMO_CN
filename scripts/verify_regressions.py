@@ -2348,7 +2348,7 @@ def run_installer(r: Runner) -> None:
 
         exp_names = ["CMOLocalizer.dll", "CMOLocalizer.json", "UPDATER_EXE", "PLACE_SYNOPTIC",
                      "PLACE_CITIES", "LAUNCHER_ZH", "SYMBOLS_MENU_ZIP", "SCEN_HTML_ZIP",
-                     "QR_WeChat", "QR_Alipay"]
+                     "QR_WeChat", "QR_Alipay", "LEGACY_MAP_RECEIPTS"]
         exp_names += ["TPL_" + p.name for p in sorted((ROOT / "assets/db_templates").glob("*.html"))]
         missing = [n for n in exp_names if res_hash(n) == ""]
         file_hash = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()  # noqa: E731
@@ -2358,6 +2358,7 @@ def run_installer(r: Runner) -> None:
             "更新助手": ("UPDATER_EXE", ROOT / "build/CMO_Updater.exe"),
             "地名集 Synoptic": ("PLACE_SYNOPTIC", ROOT / "assets/placenames/Synoptic.wwp"),
             "地名集 Cities": ("PLACE_CITIES", ROOT / "assets/placenames/Cities.wwp"),
+            "旧版地图缓存校验清单": ("LEGACY_MAP_RECEIPTS", ROOT / "src/installer/legacy_map_receipts.tsv.gz"),
         }
         wrong = [k for k, (n, src) in payload.items()
                  if not src.is_file() or res_hash(n) != file_hash(src)]

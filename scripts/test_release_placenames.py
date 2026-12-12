@@ -194,6 +194,10 @@ class PlacenamePayloadTests(unittest.TestCase):
             data = f"asset-{name}".encode()
             (assets / f"{name}.wwp").write_bytes(data)
             self.payloads[name] = data
+        self.receipts = self.root / "src/installer/legacy_map_receipts.tsv.gz"
+        self.receipts.parent.mkdir(parents=True)
+        self.receipt_bytes = b"legacy-map-receipts"
+        self.receipts.write_bytes(self.receipt_bytes)
         self.pack = self.root / "pack.zip"
 
     def write_pack(self, *, cities=None, synoptic=None, omit=()):
@@ -203,13 +207,14 @@ class PlacenamePayloadTests(unittest.TestCase):
                 if name not in omit:
                     z.writestr(release_check.PACK_PLACENAME_MEMBERS[name], data)
 
-    def embedded(self, *, cities=None, synoptic=None):
+    def embedded(self, *, cities=None, synoptic=None, receipts=None, omit=()):
         """Stand-in for the CLR reflection read so the tests stay hermetic and fast."""
         payload = {"PLACE_CITIES": self.payloads["Cities"] if cities is None else cities,
-                   "PLACE_SYNOPTIC": self.payloads["Synoptic"] if synoptic is None else synoptic}
+                   "PLACE_SYNOPTIC": self.payloads["Synoptic"] if synoptic is None else synoptic,
+                   "LEGACY_MAP_RECEIPTS": self.receipt_bytes if receipts is None else receipts}
 
         def reader(_setup, names):
-            return {name: hashlib.sha256(payload[name]).hexdigest() for name in names}
+            return {name: hashlib.sha256(payload[name]).hexdigest() for name in names if name not in omit}
 
         return patch.object(release_check, "embedded_resource_hashes", reader)
 
@@ -231,6 +236,22 @@ class PlacenamePayloadTests(unittest.TestCase):
             problems = release_check.placename_payload_problems(self.root / "setup.exe", None, self.root)
         self.assertEqual(1, len(problems), problems)
         self.assertIn("PLACE_CITIES", problems[0])
+
+    def test_missing_or_stale_legacy_receipts_are_flagged(self):
+        self.write_pack()
+        for overrides in ({"omit": ("LEGACY_MAP_RECEIPTS",)}, {"receipts": b"old-receipts"}):
+            with self.subTest(overrides=overrides), self.embedded(**overrides):
+                problems = self.check()
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("LEGACY_MAP_RECEIPTS", problems[0])
+
+    def test_missing_receipt_source_is_flagged(self):
+        self.receipts.unlink()
+        self.write_pack()
+        with self.embedded():
+            problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("legacy_map_receipts.tsv.gz", problems[0])
 
     def test_stale_pack_bytes_are_flagged(self):
         self.write_pack(synoptic=b"old-synoptic")
