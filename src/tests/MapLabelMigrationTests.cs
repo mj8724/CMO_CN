@@ -135,10 +135,14 @@ internal static class MapLabelMigrationTests
         string tile = Path.Combine(cache,"6/21/20.png");
         string dictionary = Path.Combine(game,"CMOLocalizer.json");
         string receipt = Path.Combine(cache,MapLabelOriginalCache.CurrentMarker);
-        byte[] original = { 1,2,3 };
+        // A player's existing PNG may exactly match a response from an empty R88 index.
+        int candidates,drawn;
+        byte[] original = MapLabelRenderer.RenderTileBytes(MapLabelIndex.Load(game,dictionary),6,21,20,out candidates,out drawn);
         Write(tile,original);
         WithGameRunning(game,delegate {
             Install(game);
+            Check(MapLabelOriginalCache.FileSha(Path.Combine(cache+".orig","6/21/20.png"))==MapLabelOriginalCache.Hash(original),
+                  "A fresh install mistook a player's PNG for an old rendered tile");
             File.AppendAllText(dictionary," ");
             string[] paths = { dictionary, Path.Combine(game,"CMOLocalizer.dll"), Path.Combine(game,"Command.exe.config"),
                                CmoPaths.ManifestPath(game), tile, receipt };
@@ -164,6 +168,46 @@ internal static class MapLabelMigrationTests
         Check(MapLabelOriginalCache.FileSha(tile)==MapLabelOriginalCache.Hash(original),
               "Retry after closing the target game did not restore the original");
         File.Delete(tile);
+    }
+
+    private static void CheckInterruptedR88Upgrade(string game, byte[] blank)
+    {
+        string cache = MapLabelOriginalCache.DirectoryFor(game), dictionary = Path.Combine(game,"CMOLocalizer.json");
+        string tile = Path.Combine(cache,"6/21/20.png");
+        byte[] original = {1,2,3};
+        Write(Path.Combine(game,"Command.exe"),new byte[0]);
+        Write(Path.Combine(game,"Command.exe.config"),Encoding.UTF8.GetBytes("<configuration><runtime /></configuration>"));
+        foreach (string set in new[]{"Cities","Synoptic"})
+            Write(Path.Combine(game,"WW","PlacenameSets",set,"0000_0000.wwp"),new byte[4]);
+        Install(game);
+
+        // Recreate the upstream R88 inputs with the original WWP and places, before reviewed_map.
+        string upgraded = MapLabelOriginalCache.FileSha(dictionary);
+        string text = File.ReadAllText(dictionary);
+        int start = text.IndexOf("\"reviewed_map\"",StringComparison.Ordinal);
+        Check(start>=0,"Missing reviewed_map");
+        text = text.Insert(start+1,"ignored_");
+        Check(ReviewedMapReader.ReadSection(text)==null,"The R88 fixture still has a reviewed_map");
+        File.WriteAllText(dictionary,text);
+        Check(InstallManifest.Write(game,"4.3.1","R88",InstallManifest.HashEngineFiles(game)) &&
+              !File.Exists(Path.Combine(game,"ChineseMapTiles.dat")) &&
+              !File.Exists(Path.Combine(cache,MapLabelOriginalCache.CurrentMarker)) &&
+              !File.Exists(Path.Combine(cache,MapLabelOriginalCache.OldRenderMarker)),"Expected R88 without DAT or receipts");
+        int candidates,drawn;
+        byte[] old = MapLabelRenderer.RenderTileBytes(MapLabelIndex.Load(game,dictionary),6,21,20,out candidates,out drawn);
+        Check(drawn==0 && MapLabelOriginalCache.Hash(old)==MapLabelOriginalCache.Hash(blank),"Expected a transparent R88 response");
+        Write(Path.Combine(cache+".orig","6/21/20.png"),original);
+        Write(tile,old);
+        string error;
+        using (File.Open(tile,FileMode.Open,FileAccess.Read,FileShare.Read))
+            Check(!InstallerCore.Install(game,delegate {},out error),"A locked R88 tile allowed an upgrade");
+        Check(MapLabelOriginalCache.FileSha(dictionary)==upgraded && MapLabelOriginalCache.FileSha(tile)==MapLabelOriginalCache.Hash(old),
+              "Expected a replaced dictionary and an untouched old PNG");
+        MapLabelRenderer.RenderTileBytes(MapLabelIndex.Load(game,dictionary),6,21,20,out candidates,out drawn);
+        Check(drawn>0,"Expected the upgraded dictionary to add a label at 6/21/20");
+        Remove(game);
+        Check(MapLabelOriginalCache.FileSha(tile)==MapLabelOriginalCache.Hash(original),
+              "Failed no-DAT upgrade left the old transparent R88 tile over its English backup");
     }
 
     private static void CheckDamagedDictionary(string game, byte[] response)
@@ -213,6 +257,7 @@ internal static class MapLabelMigrationTests
         var images = ColdHttp(game,Path.Combine(folder,"engine","CMOLocalizer.dll"));
         Check(!Directory.Exists(cache) || Directory.GetFiles(cache,"*.png",SearchOption.AllDirectories).Length==0,"Cold HTTP prefilled disk cache");
         Remove(game);
+        CheckInterruptedR88Upgrade(Path.Combine(folder,"nodat"),images[Empty]);
         CheckDamagedDictionary(Path.Combine(folder,"damaged"),images[Empty]);
 
         string tile = Path.Combine(cache,Existing+".png"), original = Path.Combine(orig,Existing+".png");

@@ -977,13 +977,21 @@ namespace CMOLocalizerInstaller
             {
                 previousMap = LegacyMapTransition.Open(gamePath);
                 RequireMapServerStopped(gamePath, previousMap);
+                string dllDest = Path.Combine(gamePath, "CMOLocalizer.dll");
+                string jsonDest = Path.Combine(gamePath, "CMOLocalizer.json");
                 if (previousMap != null && previousMap.IsPublished)
                 {
                     var legacy = LegacyResponseHashes(gamePath,previousMap);
                     if (legacy != null) MapLabelCache.RememberLegacy(gamePath,ResponseHash(gamePath,legacy));
                 }
-                string dllDest = Path.Combine(gamePath, "CMOLocalizer.dll");
-                string jsonDest = Path.Combine(gamePath, "CMOLocalizer.json");
+                else if ((previousMap == null || !previousMap.OwnsData) &&
+                         File.Exists(dllDest) && File.Exists(jsonDest) &&
+                         Directory.Exists(MapLabelOriginalCache.DirectoryFor(gamePath) + ".orig"))
+                {
+                    // Plain R88 also cached HTTP responses without receipts. Capture them while
+                    // the old dictionary and WWP are still present, never against a fresh install.
+                    MapLabelCache.RememberLegacy(gamePath,ResponseHash(gamePath,null,allowReceiptOnly: true));
+                }
                 string writeErr;
 
                 // 运行中的游戏会占住 CMOLocalizer.dll（已加载映像）：直接 File.Copy 覆盖会被

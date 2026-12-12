@@ -31,6 +31,10 @@ python -B scripts/test_map_label_history.py --audit
 
 维护源和审核 ID 的回查见[地图数据维护](MAP_TILE_SOURCES.md)。已核原图范围和待核记录见[地图地名审核范围](GLOBAL_MAP_LABELS.md)。
 
+## 验证普通 R88 升级中断
+
+运行 `scripts/test_map_cache_migration.ps1` 可在隔离目录复现。普通 R88 安装没有 DAT，按需下载的透明响应也可能没有缓存回执。检测到已有引擎、词典及原图备份目录时，安装器在替换词典和 WWP 前核对未登记的 PNG，保存与旧渲染结果匹配的摘要。若后续某张图被锁定，卸载仍能辨认旧图和升级中已写入的新图。词典无法读取时只用已有回执，未能确认归属的文件留给用户。首次安装仍先保留原图。
+
 ## 直接卸载旧地图包
 
 `src/installer/legacy_map_receipts.tsv.gz` 只供安装器使用。每组以 `@` 开头，依次记录旧 DAT、词典、Cities 和 Synoptic 的 SHA-256，以制表符分隔。其后每行仅记录一个坐标和该版实际响应的 SHA-256，限于和当前渲染器读取同一批旧输入时输出不同的坐标。清单不含 PNG，游戏运行时不读取它。
