@@ -1539,13 +1539,24 @@ namespace CMOLocalizerInstaller
             }
         }
 
-        private static Func<int,int,int,string> ResponseHash(string gamePath, Dictionary<string,string> legacyHashes)
+        private static Func<int,int,int,string> ResponseHash(string gamePath, Dictionary<string,string> legacyHashes,
+            bool allowReceiptOnly = false)
         {
-            MapLabelIndex index = null;
+            // Load at most once, and only if a PNG lacks a matching receipt.
+            var input = new Lazy<MapLabelIndex>(() => {
+                try { return MapLabelIndex.Load(gamePath,Path.Combine(gamePath,"CMOLocalizer.json")); }
+                catch (Exception ex)
+                {
+                    if (!allowReceiptOnly) throw;
+                    WriteLog("地图数据无法读取，仅按已有回执还原，保留未确认的缓存文件：" + ex.Message);
+                    return null;
+                }
+            });
             return (z,x,y) => {
                 string legacy;
                 if (legacyHashes != null && legacyHashes.TryGetValue(z+"/"+x+"/"+y,out legacy)) return legacy;
-                if (index == null) index = MapLabelIndex.Load(gamePath,Path.Combine(gamePath,"CMOLocalizer.json"));
+                var index = input.Value;
+                if (index == null) return null;
                 int candidates, drawn;
                 // The HTTP server also returns a PNG when the tile is fully transparent.
                 return MapLabelOriginalCache.Hash(MapLabelRenderer.RenderTileBytes(index,z,x,y,out candidates,out drawn));
@@ -1572,7 +1583,8 @@ namespace CMOLocalizerInstaller
                     (MatchesInstalledInput(dictionary,"CMOLocalizer.json") &&
                      MatchesInstalledInput(Path.Combine(gamePath,@"WW\PlacenameSets\Cities\0000_0000.wwp"),"PLACE_CITIES") &&
                      MatchesInstalledInput(Path.Combine(gamePath,@"WW\PlacenameSets\Synoptic\0000_0000.wwp"),"PLACE_SYNOPTIC"));
-                var expectedHash = verified && File.Exists(dictionary) ? ResponseHash(gamePath,legacyHashes) : null;
+                var expectedHash = verified && File.Exists(dictionary)
+                    ? ResponseHash(gamePath,legacyHashes,allowReceiptOnly: previousMap == null) : null;
                 int changed = MapLabelOriginalCache.Restore(gamePath,expectedHash);
                 if (changed != 0) WriteLog("保留了 " + changed + " 个用户修改的缓存文件及其原备份。");
                 if (previousMap != null) previousMap.Commit();

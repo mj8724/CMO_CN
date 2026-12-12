@@ -166,6 +166,40 @@ internal static class MapLabelMigrationTests
         File.Delete(tile);
     }
 
+    private static void CheckDamagedDictionary(string game, byte[] response)
+    {
+        string cache = MapLabelOriginalCache.DirectoryFor(game);
+        string tile = Path.Combine(cache,Existing+".png"), unknown = Path.Combine(cache,Empty+".png");
+        string config = Path.Combine(game,"Command.exe.config"), dictionary = Path.Combine(game,"CMOLocalizer.json");
+        string engine = Path.Combine(game,"CMOLocalizer.dll");
+        byte[] original = {1,2,3}, settings = Encoding.UTF8.GetBytes("<configuration><runtime /></configuration>");
+        Write(Path.Combine(game,"Command.exe"),new byte[0]);
+        Write(config,settings);
+        Write(tile,original);
+        Install(game);
+        Check(MapLabelOriginalCache.FileSha(tile)!=MapLabelOriginalCache.Hash(original),"No managed write to restore");
+        Write(unknown,response);
+        string text = File.ReadAllText(dictionary);
+        int section = text.IndexOf("\"reviewed_map\"",StringComparison.Ordinal);
+        Check(section>=0,"Missing reviewed_map");
+        File.WriteAllText(dictionary,text.Substring(0,text.IndexOf('{',section)+1));
+
+        // Reading the PNG for ownership is allowed, replacing it with its backup is not.
+        using (File.Open(tile,FileMode.Open,FileAccess.Read,FileShare.Read))
+        {
+            string error;
+            Check(!InstallerCore.Uninstall(game,delegate {},out error) && !String.IsNullOrEmpty(error),
+                  "An actual cache restore failure was ignored");
+            Check(File.Exists(engine) && File.Exists(Path.Combine(cache,MapLabelOriginalCache.CurrentMarker)),
+                  "Failed restore removed the engine or its cache receipt");
+        }
+        Remove(game);
+        Check(MapLabelOriginalCache.FileSha(tile)==MapLabelOriginalCache.Hash(original),"Receipted backup was not restored");
+        Check(MapLabelOriginalCache.FileSha(unknown)==MapLabelOriginalCache.Hash(response),"An unverified PNG changed");
+        Check(MapLabelOriginalCache.FileSha(config)==MapLabelOriginalCache.Hash(settings) &&
+              !File.Exists(engine) && !File.Exists(dictionary),"A truncated dictionary prevented uninstall");
+    }
+
     private static void Run(string folder)
     {
         string game = Path.Combine(folder,"game"), cache = MapLabelOriginalCache.DirectoryFor(game), orig = cache+".orig";
@@ -179,6 +213,7 @@ internal static class MapLabelMigrationTests
         var images = ColdHttp(game,Path.Combine(folder,"engine","CMOLocalizer.dll"));
         Check(!Directory.Exists(cache) || Directory.GetFiles(cache,"*.png",SearchOption.AllDirectories).Length==0,"Cold HTTP prefilled disk cache");
         Remove(game);
+        CheckDamagedDictionary(Path.Combine(folder,"damaged"),images[Empty]);
 
         string tile = Path.Combine(cache,Existing+".png"), original = Path.Combine(orig,Existing+".png");
         string onDemand = Path.Combine(cache,OnDemand+".png"), user = Path.Combine(cache,"10/10/10.png");
