@@ -124,6 +124,7 @@ RES+=(-resource:"$(W "$DICTIONARY")",CMOLocalizer.json)
 RES+=(-resource:"$(W "$OUT/CMO_Updater.exe")",UPDATER_EXE)
 RES+=(-resource:"$(W "$ROOT/assets/placenames/Synoptic.wwp")",PLACE_SYNOPTIC)
 RES+=(-resource:"$(W "$ROOT/assets/placenames/Cities.wwp")",PLACE_CITIES)
+RES+=(-resource:"$(W "$ROOT/src/installer/legacy_map_receipts.tsv.gz")",LEGACY_MAP_RECEIPTS)
 RES+=(-resource:"$(W "$ROOT/assets/launcher/stringsChinese.resx")",LAUNCHER_ZH)
 if [ -f "$SYM_ZIP" ]; then
   RES+=(-resource:"$(W "$SYM_ZIP")",SYMBOLS_MENU_ZIP)

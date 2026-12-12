@@ -30,3 +30,9 @@ python -B scripts/test_map_label_history.py --audit
 完整审计需要包含作者上游提交的 Git 历史及 Windows 微软雅黑字体。对照输入在 `src/tests/fixtures/map_label_history.tsv.gz`，脚本开头列有测量所用常规和粗体字库的 SHA-256。运行在临时目录进行，可从公开仓库复跑。
 
 维护源和审核 ID 的回查见[地图数据维护](MAP_TILE_SOURCES.md)。已核原图范围和待核记录见[地图地名审核范围](GLOBAL_MAP_LABELS.md)。
+
+## 直接卸载旧地图包
+
+`src/installer/legacy_map_receipts.tsv.gz` 只供安装器使用。每组以 `@` 开头，依次记录旧 DAT、词典、Cities 和 Synoptic 的 SHA-256，以制表符分隔。其后每行仅记录一个坐标和该版实际响应的 SHA-256，限于和当前渲染器读取同一批旧输入时输出不同的坐标。清单不含 PNG，游戏运行时不读取它。
+
+在 Windows 上保留两个历史 Git 对象和原版微软雅黑字体，运行 `python -B scripts/test_legacy_map_receipts.py` 可在临时目录实测直接卸载。加 `--audit` 可重新编译并对照两套历史渲染器，范围包含包内坐标、WWP 宿主、可见省州和边界两侧。只有在核实渲染差异及字体后才用 `--write` 重建。未知输入组合或不同字体生成的文件可能无法匹配，须保留未核明的文件及其备份。

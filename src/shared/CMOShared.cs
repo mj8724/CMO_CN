@@ -409,6 +409,7 @@ namespace CMOShared
         internal string DataPath { get; private set; }
         internal string DataSha256 { get; private set; }
         internal bool OwnsData { get { return DataSha256 != null; } }
+        internal bool IsPublished { get { return OwnsData && PublishedData(DataPath, DataSha256); } }
 
         private LegacyMapTransition(string game)
         {

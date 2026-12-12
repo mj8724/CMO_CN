@@ -165,7 +165,7 @@ namespace CMOShared
 
         // Restore only managed writes. If a player has since edited an original, retain the original
         // backup as a whole and leave that changed live file untouched.
-        internal static int Restore(string gamePath, Func<int,int,int,byte[]> renderUnrecorded = null)
+        internal static int Restore(string gamePath, Func<int,int,int,string> expectedHash = null)
         {
             string cache = DirectoryFor(gamePath), backup = cache + ".orig";
             using (Lock(cache))
@@ -177,7 +177,7 @@ namespace CMOShared
                 bool current;
                 var known = Managed(cache,out current);
                 // World Wind may cache a fresh HTTP response after startup last recorded the folder.
-                if (renderUnrecorded != null) FindGenerated(cache,cache,known,renderUnrecorded);
+                if (expectedHash != null) FindGenerated(cache,cache,known,expectedHash);
                 string newMarker = Path.Combine(cache,CurrentMarker);
                 int conflicts = 0;
                 foreach (string original in Directory.GetFiles(backup,"*",SearchOption.AllDirectories))
@@ -226,13 +226,13 @@ namespace CMOShared
             }
         }
 
-        private static void FindGenerated(string cache,string folder,Dictionary<string,string> known,Func<int,int,int,byte[]> render)
+        private static void FindGenerated(string cache,string folder,Dictionary<string,string> known,Func<int,int,int,string> expectedHash)
         {
             foreach (string path in Directory.EnumerateFileSystemEntries(folder))
             {
                 var attrs = File.GetAttributes(path);
                 if ((attrs & FileAttributes.ReparsePoint) != 0) continue;
-                if ((attrs & FileAttributes.Directory) != 0) { FindGenerated(cache,path,known,render); continue; }
+                if ((attrs & FileAttributes.Directory) != 0) { FindGenerated(cache,path,known,expectedHash); continue; }
                 string key = path.Substring(cache.Length+1).Replace('\\','/');
                 // Only infer unrecorded HTTP responses in HandleTileClient's XYZ range.
                 // Offline cache entries at higher zooms still use their recorded hashes.
@@ -244,8 +244,7 @@ namespace CMOShared
                 if (z > 22 || x >= (1 << z) || y >= (1 << z)) continue;
                 string actual = FileSha(path), managed;
                 if (known.TryGetValue(key,out managed) && Same(managed,actual)) continue;
-                byte[] bytes = render(z,x,y);
-                if (bytes!=null && Same(actual,Hash(bytes))) known[key]=actual;
+                if (Same(actual,expectedHash(z,x,y))) known[key]=actual;
             }
         }
 

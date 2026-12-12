@@ -340,6 +340,9 @@
 | `scripts/test_map_label_renderer.ps1` | 地图标签渲染测试驱动 |
 | `scripts/test_map_label_history.py` | 在 Windows 上编译 Git 上游和当前地图渲染器，逐缩放复核原有地名的实际显示。 |
 | `src/tests/MapLabelHistoryTests.cs` | 通过原 WWP、省州成员的逐级绘制和当前 R88 关联核对历史可见地名。 |
+| `scripts/test_legacy_map_receipts.py` | 从两个已知旧地图版本提取原始输入，复核卸载匹配摘要。 |
+| `src/tests/LegacyMapReceiptTests.cs` | 对照旧版和当前渲染器的 PNG 字节，实测旧版直接卸载。 |
+| `src/installer/legacy_map_receipts.tsv.gz` | 安装器卸载旧版时核对用的稀疏 SHA-256 清单，仅含输入摘要和输出有差异的坐标、哈希。 |
 | `scripts/test_map_cache_migration.ps1` | 编译并运行真实安装与地图缓存迁移的隔离回归。 |
 | `scripts/test_map_label_rollback.ps1` | 编译并运行地图标签跨版本回退的隔离回归。 |
 | `src/tests/MapLabelMigrationTests.cs` | 核对旧资产、缓存、原文备份及回退的地图迁移测试宿主。 |

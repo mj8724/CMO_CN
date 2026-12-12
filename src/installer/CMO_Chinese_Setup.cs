@@ -1496,6 +1496,44 @@ namespace CMOLocalizerInstaller
             return MapLabelCache.Refresh(gamePath, index, true);
         }
 
+        // Only published DATs with the original dictionary and both WWP files qualify.
+        // The embedded table contains just the responses which differ from a plain R88 render.
+        private static Dictionary<string,string> LegacyResponseHashes(string gamePath, LegacyMapTransition previousMap)
+        {
+            string identity = "@" + previousMap.DataSha256;
+            foreach (string name in new[] { "CMOLocalizer.json", @"WW\PlacenameSets\Cities\0000_0000.wwp",
+                                           @"WW\PlacenameSets\Synoptic\0000_0000.wwp" })
+            {
+                string path = Path.Combine(gamePath,name);
+                if (!File.Exists(path)) return null;
+                identity += "\t" + MapLabelOriginalCache.FileSha(path);
+            }
+
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("LEGACY_MAP_RECEIPTS"))
+            {
+                if (stream == null) throw new InvalidDataException("安装包缺少旧版地图缓存校验清单。");
+                using (var reader = new StreamReader(new GZipStream(stream,CompressionMode.Decompress)))
+                {
+                    Dictionary<string,string> hashes = null;
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        if (line[0] == '@')
+                        {
+                            if (hashes != null) break;
+                            if (MapLabelOriginalCache.Same(line,identity)) hashes = new Dictionary<string,string>();
+                        }
+                        else if (hashes != null)
+                        {
+                            string[] row = line.Split('\t');
+                            hashes.Add(row[0],row[1]);
+                        }
+                    }
+                    return hashes;
+                }
+            }
+        }
+
         private static void RestoreMapLabelTiles(string gamePath)
         {
             using (var previousMap = LegacyMapTransition.Open(gamePath))
@@ -1503,15 +1541,20 @@ namespace CMOLocalizerInstaller
                 RequireMapServerStopped(gamePath, previousMap);
                 string dictionary = Path.Combine(gamePath, "CMOLocalizer.json");
                 MapLabelIndex index = null;
-                Func<int,int,int,byte[]> renderUnrecorded = null;
-                if (File.Exists(dictionary))
-                    renderUnrecorded = (z,x,y) => {
+                bool published = previousMap != null && previousMap.IsPublished;
+                var legacyHashes = published ? LegacyResponseHashes(gamePath,previousMap) : null;
+                Func<int,int,int,string> expectedHash = null;
+                // Unknown inputs cannot establish ownership of an unrecorded legacy file.
+                if (File.Exists(dictionary) && (!published || legacyHashes != null))
+                    expectedHash = (z,x,y) => {
+                        string legacy;
+                        if (legacyHashes != null && legacyHashes.TryGetValue(z+"/"+x+"/"+y,out legacy)) return legacy;
                         if (index == null) index = MapLabelIndex.Load(gamePath,dictionary);
                         int candidates, drawn;
                         // The HTTP server also returns a PNG when the tile is fully transparent.
-                        return MapLabelRenderer.RenderTileBytes(index,z,x,y,out candidates,out drawn);
+                        return MapLabelOriginalCache.Hash(MapLabelRenderer.RenderTileBytes(index,z,x,y,out candidates,out drawn));
                     };
-                int changed = MapLabelOriginalCache.Restore(gamePath,renderUnrecorded);
+                int changed = MapLabelOriginalCache.Restore(gamePath,expectedHash);
                 if (changed != 0) WriteLog("保留了 " + changed + " 个用户修改的缓存文件及其原备份。");
                 if (previousMap != null) previousMap.Commit();
             }

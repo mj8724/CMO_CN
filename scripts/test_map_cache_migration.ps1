@@ -19,6 +19,7 @@ try {
     }
     $options += "/resource:$dll,CMOLocalizer.dll"
     $options += '/resource:' + (Join-Path $repo 'dict/CMOLocalizer.json') + ',CMOLocalizer.json'
+    $options += '/resource:' + (Join-Path $repo 'src/installer/legacy_map_receipts.tsv.gz') + ',LEGACY_MAP_RECEIPTS'
     foreach ($set in 'Cities','Synoptic') {
         $options += '/resource:' + (Join-Path $repo "assets/placenames/$set.wwp") + ',PLACE_' + $set.ToUpperInvariant()
     }
