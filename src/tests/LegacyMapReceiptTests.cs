@@ -43,6 +43,50 @@ internal static class LegacyMapReceiptTests
         File.WriteAllBytes(path,bytes);
     }
 
+    private static void Interrupted(string game, Func<string,byte[]> historical, bool retry)
+    {
+        string cache = MapLabelOriginalCache.DirectoryFor(game);
+        Write(Path.Combine(game,"Command.exe.config"),Encoding.UTF8.GetBytes("<configuration><runtime /></configuration>"));
+        string folder = Path.Combine(cache,"6/21");
+        foreach (string y in new[] {"20","22","26"})
+            Write(Path.Combine(folder,y+".png"),historical("6/21/"+y));
+        // Use the filesystem's order. Read sharing permits hashing but blocks replacement.
+        string[] tiles = Directory.GetFiles(folder,"*.png");
+        byte[] original = { 3,2,1 };
+        Write(Path.Combine(cache+".orig","6/21",Path.GetFileName(tiles[0])),original);
+        byte[] first = File.ReadAllBytes(tiles[0]), last = File.ReadAllBytes(tiles[2]);
+        string error;
+        using (File.Open(tiles[1],FileMode.Open,FileAccess.Read,FileShare.Read))
+        {
+            if (InstallerCore.Install(game,delegate {},out error))
+                throw new InvalidDataException("Locked tile allowed an upgrade");
+        }
+        if (File.ReadAllBytes(tiles[0]).SequenceEqual(first) || !File.ReadAllBytes(tiles[2]).SequenceEqual(last) ||
+            !File.Exists(Path.Combine(game,"ChineseMapTiles.dat")))
+            throw new InvalidDataException("Did not reach a partial DAT refresh: "+error);
+        var index = MapLabelIndex.Load(game,Path.Combine(game,"CMOLocalizer.json"));
+        string fingerprint;
+        var saved = MapLabelOriginalCache.ReadCurrentReceipt(
+            Path.Combine(cache,MapLabelOriginalCache.CurrentMarker),out fingerprint);
+        if (saved == null || fingerprint == index.Fingerprint ||
+            tiles.Any(t => saved["6/21/"+Path.GetFileName(t)] != MapLabelOriginalCache.FileSha(t)))
+            throw new InvalidDataException("Partial receipt lost a tile or marked an interrupted refresh complete");
+        if (retry)
+        {
+            if (MapLabelCache.Refresh(game,index,false) == 0 || MapLabelCache.Refresh(game,index,false) != 0)
+                throw new InvalidDataException("Incomplete refresh was treated as finished");
+        }
+        string cold = Path.Combine(cache,"12/3635/1613.png");
+        int candidates, drawn;
+        Write(cold,MapLabelRenderer.RenderTileBytes(index,12,3635,1613,out candidates,out drawn));
+        if (!InstallerCore.Uninstall(game,delegate {},out error)) throw new InvalidDataException(error);
+        if (!File.ReadAllBytes(tiles[0]).SequenceEqual(original))
+            throw new InvalidDataException("A rewritten tile survived failed migration and hid the backup");
+        if (File.Exists(tiles[1]) || File.Exists(tiles[2]) || File.Exists(cold))
+            throw new InvalidDataException("Uninstall left a legacy or current HTTP tile after interruption");
+        Console.WriteLine("Interrupted upgrade passed, retry="+retry);
+    }
+
     private static int Main(string[] args)
     {
         try { Run(args[0]); return 0; }
@@ -90,6 +134,11 @@ internal static class LegacyMapReceiptTests
         CmoPaths.LocalDirOverride = Path.GetFullPath("local");
         CmoPaths.RoamingDirOverride = Path.GetFullPath("roaming");
         Write(Path.Combine(game,"Command.exe"),new byte[0]);
+        if (mode == "interrupted" || mode == "retry")
+        {
+            Interrupted(game,historical,mode == "retry");
+            return;
+        }
         string cache = MapLabelOriginalCache.DirectoryFor(game);
         string keyA = "6/21/20", keyB = "12/3635/1613";
         string overlay = Path.Combine(cache,"10/184/401.png");

@@ -42,6 +42,13 @@ def replay(rev, collect):
         options = ["/define:BEFORE_REGIONS"] if rev == REVISIONS[0] else []
         if not collect:
             options.append(f"/resource:{RECEIPTS},LEGACY_MAP_RECEIPTS")
+            # Install writes the engine but these isolated checks never load it.
+            (work / "stub.bin").write_bytes(b"test engine")
+            options.append("/resource:stub.bin,CMOLocalizer.dll")
+            for name, path in {"CMOLocalizer.json": "dict/CMOLocalizer.json",
+                               "PLACE_CITIES": "assets/placenames/Cities.wwp",
+                               "PLACE_SYNOPTIC": "assets/placenames/Synoptic.wwp"}.items():
+                options.append(f"/resource:{ROOT / path},{name}")
         sources = ["shared/CMOShared.cs", "shared/MapLabelRenderer.cs", "shared/MapLabelCache.cs",
                    "shared/MapLabelOriginalCache.cs", "installer/CMO_Chinese_Setup.cs", "tests/LegacyMapReceiptTests.cs"]
         exe = work / "check.exe"
@@ -51,9 +58,10 @@ def replay(rev, collect):
                         "/r:System.IO.Compression.dll,System.IO.Compression.FileSystem.dll", *options, "historical.cs",
                         *(ROOT / "src" / f for f in sources)], cwd=work, check=True)
         if not collect:
-            alternate = work / "modified"
-            shutil.copytree(work / "game", alternate / "game")
-            subprocess.run([exe, "modified"], cwd=alternate, check=True)
+            for mode in ("modified", "interrupted", "retry"):
+                alternate = work / mode
+                shutil.copytree(work / "game", alternate / "game")
+                subprocess.run([exe, mode], cwd=alternate, check=True)
         subprocess.run([exe, "collect" if collect else "test"], cwd=work, check=True)
         if collect:
             header = "@" + "\t".join(hashes) + "\n"

@@ -977,6 +977,11 @@ namespace CMOLocalizerInstaller
             {
                 previousMap = LegacyMapTransition.Open(gamePath);
                 RequireMapServerStopped(gamePath, previousMap);
+                if (previousMap != null && previousMap.IsPublished)
+                {
+                    var legacy = LegacyResponseHashes(gamePath,previousMap);
+                    if (legacy != null) MapLabelCache.RememberLegacy(gamePath,ResponseHash(gamePath,legacy));
+                }
                 string dllDest = Path.Combine(gamePath, "CMOLocalizer.dll");
                 string jsonDest = Path.Combine(gamePath, "CMOLocalizer.json");
                 string writeErr;
@@ -1534,26 +1539,40 @@ namespace CMOLocalizerInstaller
             }
         }
 
+        private static Func<int,int,int,string> ResponseHash(string gamePath, Dictionary<string,string> legacyHashes)
+        {
+            MapLabelIndex index = null;
+            return (z,x,y) => {
+                string legacy;
+                if (legacyHashes != null && legacyHashes.TryGetValue(z+"/"+x+"/"+y,out legacy)) return legacy;
+                if (index == null) index = MapLabelIndex.Load(gamePath,Path.Combine(gamePath,"CMOLocalizer.json"));
+                int candidates, drawn;
+                // The HTTP server also returns a PNG when the tile is fully transparent.
+                return MapLabelOriginalCache.Hash(MapLabelRenderer.RenderTileBytes(index,z,x,y,out candidates,out drawn));
+            };
+        }
+
+        private static bool MatchesInstalledInput(string path, string resource)
+        {
+            return File.Exists(path) && MapLabelOriginalCache.Same(MapLabelOriginalCache.FileSha(path),
+                PackageAssets.EmbeddedSha256(Application.ExecutablePath,resource));
+        }
+
         private static void RestoreMapLabelTiles(string gamePath)
         {
             using (var previousMap = LegacyMapTransition.Open(gamePath))
             {
                 RequireMapServerStopped(gamePath, previousMap);
                 string dictionary = Path.Combine(gamePath, "CMOLocalizer.json");
-                MapLabelIndex index = null;
                 bool published = previousMap != null && previousMap.IsPublished;
                 var legacyHashes = published ? LegacyResponseHashes(gamePath,previousMap) : null;
-                Func<int,int,int,string> expectedHash = null;
-                // Unknown inputs cannot establish ownership of an unrecorded legacy file.
-                if (File.Exists(dictionary) && (!published || legacyHashes != null))
-                    expectedHash = (z,x,y) => {
-                        string legacy;
-                        if (legacyHashes != null && legacyHashes.TryGetValue(z+"/"+x+"/"+y,out legacy)) return legacy;
-                        if (index == null) index = MapLabelIndex.Load(gamePath,dictionary);
-                        int candidates, drawn;
-                        // The HTTP server also returns a PNG when the tile is fully transparent.
-                        return MapLabelOriginalCache.Hash(MapLabelRenderer.RenderTileBytes(index,z,x,y,out candidates,out drawn));
-                    };
+                // A failed migration can leave a published DAT next to a running R88 installation.
+                // Only infer its new, unrecorded HTTP responses from verified package inputs.
+                bool verified = !published || legacyHashes != null ||
+                    (MatchesInstalledInput(dictionary,"CMOLocalizer.json") &&
+                     MatchesInstalledInput(Path.Combine(gamePath,@"WW\PlacenameSets\Cities\0000_0000.wwp"),"PLACE_CITIES") &&
+                     MatchesInstalledInput(Path.Combine(gamePath,@"WW\PlacenameSets\Synoptic\0000_0000.wwp"),"PLACE_SYNOPTIC"));
+                var expectedHash = verified && File.Exists(dictionary) ? ResponseHash(gamePath,legacyHashes) : null;
                 int changed = MapLabelOriginalCache.Restore(gamePath,expectedHash);
                 if (changed != 0) WriteLog("保留了 " + changed + " 个用户修改的缓存文件及其原备份。");
                 if (previousMap != null) previousMap.Commit();

@@ -106,7 +106,7 @@ namespace CMOShared
             return records;
         }
 
-        private static Dictionary<string,string> Managed(string cache, out bool currentReceiptValid)
+        internal static Dictionary<string,string> Managed(string cache, out bool currentReceiptValid)
         {
             var known = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             string oldPath = Path.Combine(cache,OldRenderMarker), currentPath = Path.Combine(cache,CurrentMarker);
@@ -116,7 +116,18 @@ namespace CMOShared
             string inputs;
             var current = ReadCurrentReceipt(currentPath,out inputs);
             currentReceiptValid = current != null;
-            if (current != null) foreach (var row in current) known[row.Key] = row.Value;
+            if (current != null)
+                foreach (var row in current)
+                {
+                    string oldHash;
+                    if (known.TryGetValue(row.Key,out oldHash) && !Same(row.Value,oldHash))
+                    {
+                        string tile = Path.Combine(cache,row.Key.Replace('/','\\'));
+                        Plain(tile);
+                        if (File.Exists(tile) && Same(FileSha(tile),oldHash)) continue;
+                    }
+                    known[row.Key] = row.Value;
+                }
             return known;
         }
 
@@ -226,7 +237,7 @@ namespace CMOShared
             }
         }
 
-        private static void FindGenerated(string cache,string folder,Dictionary<string,string> known,Func<int,int,int,string> expectedHash)
+        internal static void FindGenerated(string cache,string folder,Dictionary<string,string> known,Func<int,int,int,string> expectedHash)
         {
             foreach (string path in Directory.EnumerateFileSystemEntries(folder))
             {
