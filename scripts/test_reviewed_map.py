@@ -1,4 +1,8 @@
 """Keep reviewed geography bound to the same R88 members and zoom levels."""
+import csv
+import hashlib
+import json
+from pathlib import Path
 import unittest
 
 from reviewed_map import checked_data
@@ -37,6 +41,59 @@ class ReviewedMapTests(unittest.TestCase):
         self.data["labels"][0][2] = True
         with self.assertRaisesRegex(ValueError, "placement"):
             checked_data(self.data, self.members, self.layers)
+
+
+class SourceInkTests(unittest.TestCase):
+    def test_each_reviewed_pixel_has_one_owner(self):
+        root = Path(__file__).resolve().parents[1]
+        evidence = json.loads((root / "dict/placenames/reviewed_map_evidence.json").read_bytes())
+        originals = {tile: digest for tile, digest, _ in evidence["tiles"]}
+        masks = {}
+        for claim in evidence["source_fragment_claims"]:
+            tile = claim["tile"]
+            zoom, x, y = map(int, tile.split("/"))
+            mask = masks.setdefault(tile, bytearray(256 * 256))
+            owner = claim["source_owner"]
+            resolved = claim["resolved_owner"]
+            kind = resolved[0]
+            if kind == "label":
+                region, label = evidence["labels"][resolved[1]][:2]
+                if "record_id" in owner:
+                    self.assertEqual(label, "Map-" + owner["record_id"])
+                    category = 3
+                else:
+                    self.assertEqual((evidence["regions"][region], label), (owner["region"], owner["label_id"]))
+                    category = 1
+            elif kind == "upstream":
+                self.assertEqual(resolved[1:4], [owner["layer"], owner["index"], zoom])
+                category = 2
+            else:
+                self.assertEqual(resolved[:2], ["source_only", owner["source_id"]])
+                category = 4
+            self.assertEqual(claim["status"], "source_only" if kind == "source_only" else "approved")
+            count = 0
+            for row, start, stop in claim["world_runs"]:
+                self.assertEqual(row // 256, y)
+                self.assertTrue(256 * x <= start < stop <= 256 * (x + 1))
+                offset = (row % 256) * 256 + start % 256
+                length = stop - start
+                self.assertFalse(any(mask[offset:offset + length]), tile + " ink counted twice")
+                mask[offset:offset + length] = bytes([category]) * length
+                count += length
+            self.assertEqual(count, claim["pixels"])
+
+        # The queue pins the original PNG and the pre-review mask, independently of ownership.
+        with (root / "docs/MAP_LABEL_REVIEW_QUEUE.csv").open(encoding="utf-8", newline="") as stream:
+            rows = csv.reader(stream)
+            next(rows)
+            for tile, _, total, edge, native, added, pending, left, _, png, digest in rows:
+                mask = masks.pop(tile)
+                self.assertEqual(originals[tile], png)
+                self.assertEqual([mask.count(i) for i in range(1, 5)], list(map(int, (edge, native, added, pending))))
+                self.assertEqual(len(mask) - mask.count(0), int(total) - int(left))
+                binary = bytes(int(value > 0) for value in mask)
+                self.assertEqual(hashlib.sha256(binary).hexdigest(), digest)
+        self.assertFalse(masks)
 
 
 if __name__ == "__main__":

@@ -63,6 +63,37 @@ internal static class MapLabelHistorySmoke
                     "City symbol lost its antialiased rim at 4/1/7");
     }
 
+    private static int Caption(MapLabelIndex map, int z, int x, int y, string text)
+    {
+        return Label(map, HistoryTrace.Draw(map, z, x, y), z, x, y, text);
+    }
+
+    private static void CheckSourceReviews(MapLabelIndex map)
+    {
+        Caption(map, 9, 285, 170, "亚斯琼布");
+        Caption(map, 9, 297, 256, "基佩塞");
+        Caption(map, 9, 309, 198, "亚武泽利");
+        Caption(map, 9, 313, 196, "科贾科伊");
+        Caption(map, 9, 397, 234, "勐加龙");
+        Caption(map, 9, 434, 242, "普莱瑟");
+
+        // Each cropped Latin word was identified once. Its Chinese caption spans two tiles.
+        Require(Caption(map, 9, 417, 201, "张村") == Caption(map, 9, 418, 201, "张村"), "Zhangcun split");
+        Require(Caption(map, 9, 425, 203, "圩丰") == Caption(map, 9, 426, 203, "圩丰"), "Weifeng split");
+        Require(Caption(map, 10, 847, 407, "合沟") == Caption(map, 10, 848, 407, "合沟"), "Hegou split");
+
+        // Only white outlines survived on the source tiles. Check the main ink across each seam.
+        Caption(map, 10, 858, 381, "大屯");
+        Caption(map, 10, 866, 376, "天德");
+        Caption(map, 9, 433, 187, "天德");
+
+        // Jiaozuo's two source fragments belong to the existing city.
+        var city = HistoryTrace.Draw(map, 9, 417, 202);
+        Legacy(city, "Cities:762", 1, "9/417/202");
+        Require(!map.Marks(9, 417, 202).Any(m => !m.Symbol && string.Concat(m.Lines) == "焦作"),
+                "Jiaozuo duplicated as a reviewed caption");
+    }
+
     private static void CheckHistoricalDuplicates(MapLabelIndex map)
     {
         var gulf = HistoryTrace.Draw(map, 10, 817, 455);
@@ -122,6 +153,7 @@ internal static class MapLabelHistorySmoke
     public static void Run(MapLabelIndex map)
     {
         CheckSeam(map);
+        CheckSourceReviews(map);
         CheckHistoricalDuplicates(map);
         CheckNamesAndZooms(map);
     }
