@@ -1502,8 +1502,8 @@ namespace CMOLocalizerInstaller
                     renderUnrecorded = (z,x,y) => {
                         if (index == null) index = MapLabelIndex.Load(gamePath,dictionary);
                         int candidates, drawn;
-                        var bytes = MapLabelRenderer.RenderTileBytes(index,z,x,y,out candidates,out drawn);
-                        return drawn > 0 ? bytes : null;
+                        // The HTTP server also returns a PNG when the tile is fully transparent.
+                        return MapLabelRenderer.RenderTileBytes(index,z,x,y,out candidates,out drawn);
                     };
                 int changed = MapLabelOriginalCache.Restore(gamePath,renderUnrecorded);
                 if (changed != 0) WriteLog("保留了 " + changed + " 个用户修改的缓存文件及其原备份。");

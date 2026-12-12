@@ -234,11 +234,14 @@ namespace CMOShared
                 if ((attrs & FileAttributes.ReparsePoint) != 0) continue;
                 if ((attrs & FileAttributes.Directory) != 0) { FindGenerated(cache,path,known,render); continue; }
                 string key = path.Substring(cache.Length+1).Replace('\\','/');
-                if (!key.EndsWith(".png",StringComparison.OrdinalIgnoreCase)) continue;
-                string[] parts = key.Substring(0,key.Length-4).Split('/');
-                int z,x,y;
-                if (parts.Length!=3 || !Int32.TryParse(parts[0],out z) || !Int32.TryParse(parts[1],out x) ||
-                    !Int32.TryParse(parts[2],out y) || z<0 || z>30 || x<0 || y<0 || x>=(1L<<z) || y>=(1L<<z)) continue;
+                // Only infer unrecorded HTTP responses in HandleTileClient's XYZ range.
+                // Offline cache entries at higher zooms still use their recorded hashes.
+                Match tile = Regex.Match(key, @"\A([0-9]{1,2})/([0-9]{1,7})/([0-9]{1,7})\.png\z", RegexOptions.IgnoreCase);
+                if (!tile.Success) continue;
+                int z = Int32.Parse(tile.Groups[1].Value);
+                int x = Int32.Parse(tile.Groups[2].Value);
+                int y = Int32.Parse(tile.Groups[3].Value);
+                if (z > 22 || x >= (1 << z) || y >= (1 << z)) continue;
                 string actual = FileSha(path), managed;
                 if (known.TryGetValue(key,out managed) && Same(managed,actual)) continue;
                 byte[] bytes = render(z,x,y);

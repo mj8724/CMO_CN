@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -11,6 +13,8 @@ internal static class MapLabelMigrationTests
 {
     private const string Existing = "6/23/37";
     private const string OnDemand = "7/27/57";
+    private const string Empty = "22/0/0";
+    private const string EmptyWithBackup = "22/1/0";
 
     private static void Check(bool condition, string message)
     {
@@ -40,7 +44,7 @@ internal static class MapLabelMigrationTests
         InstallManifest.Clear(game);
     }
 
-    private static byte[][] ColdHttp(string game, string engine)
+    private static Dictionary<string,byte[]> ColdHttp(string game, string engine)
     {
         var manager = Assembly.LoadFrom(engine).GetType("CMOLocalizer.CustomAppDomainManager",true);
         const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
@@ -52,16 +56,25 @@ internal static class MapLabelMigrationTests
         {
             var address = (IPEndPoint)listener.LocalEndpoint;
             Check(IPAddress.IsLoopback(address.Address), "Expected a loopback server");
-            var response = new byte[2][];
+            string[] keys = { Existing, OnDemand, Empty, EmptyWithBackup };
+            var response = new Dictionary<string,byte[]>();
             using (var http = new WebClient())
             {
                 http.Proxy = null;
-                string[] keys = { Existing, OnDemand };
-                for (int i = 0; i < keys.Length; i++)
+                foreach (string key in keys)
                 {
-                    response[i] = http.DownloadData("http://127.0.0.1:" + address.Port + "/MapTiles/Labels/" + keys[i] + ".png");
-                    Check(response[i].Length > 8 && response[i][0] == 137 && http.ResponseHeaders["Content-Type"] == "image/png", keys[i]);
+                    response[key] = http.DownloadData("http://127.0.0.1:" + address.Port + "/MapTiles/Labels/" + key + ".png");
+                    Check(response[key].Length > 8 && response[key][0] == 137 && http.ResponseHeaders["Content-Type"] == "image/png", key);
                 }
+            }
+            foreach (string key in new[] { Empty, EmptyWithBackup })
+            using (var stream = new MemoryStream(response[key]))
+            using (var image = new Bitmap(stream))
+            {
+                Check(image.Width == 256 && image.Height == 256, "Expected a full tile");
+                for (int y = 0; y < image.Height; y++)
+                    for (int x = 0; x < image.Width; x++)
+                        if (image.GetPixel(x,y).A != 0) throw new InvalidDataException(key + " has visible ink");
             }
             return response;
         }
@@ -101,7 +114,7 @@ internal static class MapLabelMigrationTests
         foreach(string set in new[]{"Cities","Synoptic"})
             Write(Path.Combine(game,"WW","PlacenameSets",set,"0000_0000.wwp"),new byte[4]);
         Install(game);
-        byte[][] images = ColdHttp(game,Path.Combine(folder,"engine","CMOLocalizer.dll"));
+        var images = ColdHttp(game,Path.Combine(folder,"engine","CMOLocalizer.dll"));
         Check(!Directory.Exists(cache) || Directory.GetFiles(cache,"*.png",SearchOption.AllDirectories).Length==0,"Cold HTTP prefilled disk cache");
         Remove(game);
 
@@ -111,27 +124,47 @@ internal static class MapLabelMigrationTests
         string editedKey = "10/819/453.png";
         string edited = Path.Combine(cache,editedKey), editedOriginal = Path.Combine(orig,editedKey);
         string screenshot = Path.Combine(cache,"screenshot.png"), nestedScreenshot = Path.Combine(cache,"custom","screenshot.png");
-        Write(original,before); Write(tile,images[1]); OldMap(game,cache,images[1]);
+        Write(original,before); Write(tile,images[OnDemand]); OldMap(game,cache,images[OnDemand]);
         Write(editedOriginal,before); Write(edited,before);
+        string empty = Path.Combine(cache,Empty+".png"), backed = Path.Combine(cache,EmptyWithBackup+".png");
+        Write(Path.Combine(orig,EmptyWithBackup+".png"),before);
+        string recordedOffline = Path.Combine(cache,"30/0/0.png");
+        Write(recordedOffline,before);
+        Write(Path.Combine(orig,"30/0/0.png"),before);
         Write(screenshot,userImage); Write(nestedScreenshot,userImage);
         Directory.CreateDirectory(Path.Combine(orig,"original-empty"));
         Install(game);
         Check(!File.Exists(Path.Combine(game,"ChineseMapTiles.dat")) &&
               !File.Exists(Path.Combine(cache,MapLabelOriginalCache.OldTilesMarker)) &&
               !File.Exists(Path.Combine(cache,MapLabelOriginalCache.OldRenderMarker)), "Old PR artifacts remain");
-        Check(MapLabelOriginalCache.FileSha(tile)==MapLabelOriginalCache.Hash(images[0]),"Installer cache differs from cold HTTP");
+        Check(MapLabelOriginalCache.FileSha(tile)==MapLabelOriginalCache.Hash(images[Existing]),"Installer cache differs from cold HTTP");
         DateTime stamp=File.GetLastWriteTimeUtc(tile);
-        byte[] corrupt=(byte[])images[0].Clone(); corrupt[corrupt.Length/2]^=0xff;
+        byte[] corrupt=(byte[])images[Existing].Clone(); corrupt[corrupt.Length/2]^=0xff;
         File.WriteAllBytes(tile,corrupt); File.SetLastWriteTimeUtc(tile,stamp);
         var index=MapLabelIndex.Load(game,Path.Combine(game,"CMOLocalizer.json"));
-        Check(MapLabelCache.Refresh(game,index,false)==1 && MapLabelOriginalCache.FileSha(tile)==MapLabelOriginalCache.Hash(images[0]),
+        Check(MapLabelCache.Refresh(game,index,false)==1 && MapLabelOriginalCache.FileSha(tile)==MapLabelOriginalCache.Hash(images[Existing]),
               "Same-length, same-time corruption survived");
         Check(MapLabelCache.Refresh(game,index,false)==0,"Repeated refresh wrote unchanged PNG bytes");
-        Write(onDemand,images[1]); Write(user,userImage); Write(edited,userImage);
+        Check(MapLabelOriginalCache.FileSha(recordedOffline)!=MapLabelOriginalCache.Hash(before),
+              "The offline tile was never refreshed");
+        // Simulate World Wind filling previously missing entries after the last receipt.
+        Write(onDemand,images[OnDemand]); Write(user,userImage); Write(edited,userImage);
+        Write(empty,images[Empty]); Write(backed,images[EmptyWithBackup]);
+        string offline = Path.Combine(cache,"23/0/0.png"), custom = Path.Combine(cache,"22/+1/0.png");
+        Write(offline,images[Empty]); Write(custom,images[Empty]);
         Directory.CreateDirectory(Path.Combine(cache,"user-empty"));
         Remove(game);
         Check(MapLabelOriginalCache.FileSha(tile)==MapLabelOriginalCache.Hash(before),"Original cached tile was not restored");
         Check(!File.Exists(onDemand),"A matching on-demand HTTP tile remained");
+        Check(MapLabelOriginalCache.FileSha(backed)==MapLabelOriginalCache.Hash(before),
+              "An unrecorded transparent HTTP tile hid the original after uninstall");
+        Check(!File.Exists(empty),"An unrecorded transparent HTTP tile survived uninstall");
+        Check(MapLabelOriginalCache.FileSha(recordedOffline)==MapLabelOriginalCache.Hash(before),
+              "A receipted offline tile was not restored");
+        Check(File.Exists(offline) && File.Exists(custom) &&
+              MapLabelOriginalCache.FileSha(offline)==MapLabelOriginalCache.Hash(images[Empty]) &&
+              MapLabelOriginalCache.FileSha(custom)==MapLabelOriginalCache.Hash(images[Empty]),
+              "A transparent PNG outside the HTTP address space was removed");
         Check(MapLabelOriginalCache.FileSha(edited)==MapLabelOriginalCache.Hash(userImage) &&
               MapLabelOriginalCache.FileSha(editedOriginal)==MapLabelOriginalCache.Hash(before),
               "A player's edit or its original backup was lost");
