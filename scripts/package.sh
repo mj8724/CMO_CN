@@ -97,6 +97,8 @@ if count < 15:
 print(f"pack: {count} Quick Battle form pages")
 PYEOF
 cp "$ROOT/README.md" "$PACK/汉化说明.md"
+# 许可协议随包分发：绿色包是主要分发形态，没有 LICENSE 等于默认可任意使用。
+cp "$ROOT/LICENSE" "$PACK/LICENSE.txt"
 # Config is intentionally absent: the same embedded installer merges the target's
 # own runtime/bindingRedirects and preserves its first backup. --adopt alone only
 # records installed state, not first activation. See the generated README section.

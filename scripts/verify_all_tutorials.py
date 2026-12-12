@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import briefing_html
 
-GAME = Path("G:/soft/steam/steamapps/common/Command - Modern Operations")
+GAME = Path("D:/SteamLibrary/steamapps/common/Command - Modern Operations")
 TUT_DIR = GAME / "Scenarios/Tutorials"
 OUT_DIR = ROOT / "evidence/live/tutorials"
 DRIVER = ROOT / "build/GuiDriver.exe"

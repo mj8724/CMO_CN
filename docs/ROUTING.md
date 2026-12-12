@@ -50,6 +50,7 @@
 | `GAME_BUILD` | 适配的游戏内部版本（`1900.23`）。游戏更新时才改 | `verify_all.gate_version`、`L-build-adaptation` |
 | `STABLE_VERSION` | 稳定版版本号（README 稳定版通道的事实源） | `sync_readme_downloads.py` |
 | `README.md` | 用户主文档 + 下载区（下载区由脚本生成，勿手改） | `package.sh`（改名成 `汉化说明.md` 入包）、`sync_readme_downloads.py` |
+| `LICENSE` | **许可协议**：CC BY-NC-SA 4.0 全文 + 适用范围说明（覆盖自有译文/源码/文档/自建资产；不覆盖游戏本体与第三方材料）。README「许可协议」段落指向它 | `package.sh`（随包分发）、用户与下游再分发者 |
 | `AGENTS.md` | **agent 强制约定**：先读路由表、新文件必须登记、数据源铁律、编码约定、发版需授权 | agent 进入仓库时读；与 `docs/ROUTING.md` 互为入口 |
 
 ---
@@ -163,6 +164,7 @@
 | `dict/src/dlc_briefing_fixes.json` | DLC 简报修复 |
 | `dict/briefing_source_paragraphs.json` | 简报原文清单（英文段落 = 运行时整段键），由 `audit_briefing_paragraphs.py --export` 生成，供 R82 门禁消费 |
 | `dict/src/dlc_briefing_paragraphs.json` | DLC 简报与战役介绍/结局的**整段**译文（R81/R83）：键 = 实机 `InnerText`/文本节点原文，由 `build_dict` 简报批次（`allow_sensitive=True`）并入 `exact`；整段替换通道 ⓪ 与 WebView2 桥消费。新增时键必须逐字符照抄 |
+| `dict/src/adapt_1900_27_texts.json` | **1900.27 构建新增/变更战役简报与教程正文整段译文**（R92）：键 = 游戏 HTML 文本节点原文（逐字符照抄），值 = 中文整段；只进 `exact`，不进 `offsets`。清单由 `scripts/localize_html_files.py` 的未译段落驱动 |
 | `dict/src/hotkeys_ui.json` | **快捷键窗口正文整段译文**（R91，6 段）：键 = `DarkRichTextBox` 的完整英文文本（制表符/补空格原样），值 = 中文整段。只进 `exact`、不进 `offsets`（池里没有这些原文）；构建走独立循环，**不做**简报批次的散文清洗（多空格合并会把两列排版挤歪）。改快捷键文案时同步 `dict/hotkeys/hotkeys_source.json` |
 | `dict/src/live_message.json`、`dict/src/live_side_p1.json`、`dict/src/live_side_p2.json` | 实机审计补译（消息正文 / 简报正文分片） |
 | `dict/src/showcase_message.json`、`dict/src/showcase_side.json` | Showcase 战役简报正文 |
@@ -377,7 +379,10 @@
 | `DUMP_COMBOS` / `DUMP_LISTS` / `DUMP_MENUS` / `DUMP_OPEN_FORMS` | 下拉框/列表/菜单/窗体导出 |
 | `CLICK_MENU` / `CLICK_BUTTON` / `CLICK_WPF` / `CLICK_TOOLBAR` / `SELECT_TAB` | 模拟点击（**`CLICK_BUTTON` 按窗体顺序匹配，跨窗体同名会打错**） |
 | `SCEN_*`（`SCEN_CTRL_TREE` / `SCEN_SELECT` / `SCEN_LOAD` / `SCEN_EXPAND_ALL`） | 想定加载流程 |
-| `POOL_DUMP` | 导出字符串池注入情况 |
+| `POOL_DUMP` | 导出字符串池注入情况（`offset	当前字符串`；只读，注入关闭时同样可用——构建更新后先靠它取证） |
+| `POOL_METHODS` | 只读：列出字符串池类的全部方法签名（找「按偏移取当前串」访问器用；R92） |
+| `POOL_GET <off,off,…>` | 只读：用池类访问器按偏移取**当前**字符串。验证「某偏移在本构建里到底是哪条串」，漂移取证与写入前的核验都靠它（R92） |
+| `TS_DUMP` | 只读：列出各 `ToolStrip` 的项文本/`DisplayStyle`/是否已换中文按钮图（判定工具条英文是「没翻译」还是「图被游戏换回英文」） |
 | `RELOAD_DICT` | 重载词典（改词典后免重启） |
 | `BRIEFING_DUMP` | 只读：把当前打开的富文本简报（阵营简报/想定说明）正文导到 `CMOLocalizer_Briefing.txt`，并返回字符/汉字/英文行数与样本。简报汉化只能靠这个数字验收 |
 | `WEBVIEW_TEXT <窗体>` / `WEBVIEW_JS <窗体> <脚本>` | 只读：在该窗体的 WebView2 里取 `body.innerText` / 执行一段脚本（阵营选择、系列战役描述面板只在这里能看到 DOM） |
@@ -544,6 +549,7 @@
 | 改更新助手 | `src/updater/CMO_Updater.cs` + `docs/AUTO_UPDATE_DESIGN.md` → `test_updater_live.py` |
 | 改地名译名 | `dict/placenames/cities.json` / `synoptic.json`（审核源）+ `scripts/placename_translation.py` → `apply_placenames.py` / `build_cities_placenames.py` → `verify_placenames.py` |
 | 改数据库描述 | `dict/src/db_descriptions.json`（或走 `db_desc_work.py` 抽取 → 译 → `db_desc_merge.py` 合回） |
+
 | 改快捷键窗口正文（按键/说明） | `dict/hotkeys/hotkeys_source.json`（实机原文，先 `CTRL_TEXT 快捷键` 重新采集）→ `dict/src/hotkeys_ui.json`（整段译文，键列/制表符逐字节保留）→ `build_dict.py` → `verify_hotkeys_ui.py`；**别走**简报批次（会把两列排版挤歪） |
 | 游戏更新适配 | `GAME_BUILD` → 结构探测 → 偏移复核 → `verify_all.gate_version` + `L-build-adaptation` |
 | 发版 | `docs/RELEASE_MANIFEST.md` → `docs/RELEASE_TEST_SOP.md`（**先拿用户授权**） |

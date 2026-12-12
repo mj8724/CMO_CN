@@ -34,7 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-GAME = Path(os.environ.get("GAME_DIR", "G:/soft/steam/steamapps/common/Command - Modern Operations"))
+GAME = Path(os.environ.get("GAME_DIR", "D:/SteamLibrary/steamapps/common/Command - Modern Operations"))
 ENGINE = ROOT / "src/engine/CMOLocalizer.cs"
 DICT = ROOT / "dict/CMOLocalizer.json"
 REPORT = ROOT / "build/regression_report.json"
@@ -78,7 +78,9 @@ DEPLOY_MARKERS = ["IsProtectedDBViewerCombo", "FindDBViewerForm", "IsTextInputCo
                   "FindLoadScenarioForm", "propertyCache", "MemberKey", "AddPageGrams",
                   # R34（PR#1）：瓦片服务脱离共享线程池后的新增标识符，用于抓“旧包覆盖回无修复引擎”
                   # （不能用 TileClient：旧实现里的 HandleTileClient 含同名子串，会假绿）
-                  "ReadTileRequestLine", "tileRequestLogLock"]  # 注：标记必须是元数据标识符（字符串字面量在 #US 堆是 UTF-16，ASCII 搜不到）
+                  "ReadTileRequestLine", "tileRequestLogLock",
+                  # R92：字符串池改为按内容键注入后的新标识符，同样用于抓「旧包覆盖回旧引擎」
+                  "PoolContentWorker", "TranslateDecryptedPoolStrings", "TryPoolTranslate"]  # 注：标记必须是元数据标识符（字符串字面量在 #US 堆是 UTF-16，ASCII 搜不到）
 
 
 # ── R34 地图瓦片服务：独立编译 + 7 模式反射回归 ────────────────────────────────
@@ -498,6 +500,41 @@ def run_static(r: Runner) -> None:
     r.record("R17-static-pack-readme", "R17 绿色包说明含自动登记安装状态（adopt）", pack_doc_ok,
              "README.md 含 adopt 说明（随包为 汉化说明.md）" if pack_doc_ok else "README.md 缺少 adopt 说明",
              "README.md")
+
+    # R92：字符串池注入改为「内容键」（默认）。三条硬约束：
+    #   ① 词典必须下发 `pool`（英文→译文）分区；
+    #   ② `pool` 与 `offsets` 必须同一批安全过滤后的译法（同一英文不得出现两种中文），
+    #      且不得混进 identifiers（INI 键/目录名，翻译就会崩配置读取）；
+    #   ③ 引擎必须保留内容键路径与旧口径的显式退路（CMO_POOL_MODE=offset）。
+    # 背景：1900.27 实测偏移漂移——按偏移写中文会把 OS 版本检测串写坏，启动直接
+    # TypeInitializationException（Int32.Parse）。故按内容匹配，不写偏移槽位。
+    _pool_map = doc.get("pool") or {}
+    _pool_src = json.loads((ROOT / "dict/strings_pool.json").read_text(encoding="utf-8"))
+    _ids92 = json.loads((ROOT / "dict/src/identifiers.json").read_text(encoding="utf-8"))
+    _idlist92 = set(_ids92.get("identifiers", [])) if isinstance(_ids92, dict) else set()
+    _bl92 = set(json.loads((ROOT / "dict/src/blacklist.json").read_text(encoding="utf-8")))
+    # force_offsets 是人工实机核验的注入白名单，允许覆盖 identifiers（例：Steam Workshop 页签）。
+    _fo92 = json.loads((ROOT / "dict/src/force_offsets.json").read_text(encoding="utf-8"))
+    _forced92 = {_pool_src[str(k)] for k in _fo92
+                 if str(k).isdigit() and _pool_src.get(str(k))}
+    _bad92 = []
+    for _off, _zh in doc["offsets"].items():
+        _en = _pool_src.get(str(_off))
+        if not _en:
+            continue
+        if _pool_map.get(_en) != _zh:
+            _bad92.append(f"{_en!r}: pool={_pool_map.get(_en)!r} offsets={_zh!r}")
+    _leak92 = [e for e in _pool_map if (e in _idlist92 or e in _bl92) and e not in _forced92]
+    _engine92 = all(m in src for m in ("PoolContentWorker", "poolTextMap", "CMO_POOL_MODE",
+                                       "TryPoolTranslate", "TranslateDecryptedPoolStrings"))
+    _ok92 = bool(_pool_map) and not _bad92 and not _leak92 and _engine92
+    r.record("R92-static-pool-content",
+             "R92 字符串池按内容注入（pool 分区一致、不泄漏 identifiers、引擎保留退路）",
+             _ok92,
+             (f"pool={len(_pool_map)} 条，与 offsets 不一致 {len(_bad92)}"
+              + (f"（例 {_bad92[:2]}）" if _bad92 else "")
+              + f"，identifiers 泄漏 {len(_leak92)}，引擎路径={'ok' if _engine92 else 'MISSING'}"),
+             "dict/CMOLocalizer.json + src/engine/CMOLocalizer.cs")
 
     # R19：输入期不得改写输入控件正文 + 崩溃取证 + 回写拉锯熔断。
     # 实证（2026-10-16 用户输入 m 闪退）：DarkUI 自定义输入框不继承 TextBoxBase，
@@ -1096,14 +1133,33 @@ def _read_viewer_html(H, probe: dict) -> tuple[str, Path]:
 
 
 def _ground_list_probe(H, probe: dict, exact: dict, previous_html: str | None) -> dict:
-    """Ground's ID-search button is ineffective in this build; use its native list."""
+    """Ground's ID-search button is ineffective in this build; use its native list.
+
+    R92：1900.27 起游戏可能同时开着多个库查看器（例如 DB3K_514 与 DB3K_519），
+    而"当前可见窗口"与探针预期的库不一定同一个。所以库名一律以**被点击那个窗口的标题**
+    为准（不再用控件树快照里的库名），否则会拿 A 窗口的选中 ID 去 B 库的 SQL 里查。
+    """
     result = {"ok": False, "inspection": {}, "html": "", "errors": [], "evidence": "", "probe": probe}
+    wanted = probe["database"]
     viewers = [window for window in H.list_windows(H.game_pid())
-               if window.get("visible") and re.search(rf"\b{re.escape(probe['database'])}\b", window.get("title", ""), re.I)]
+               if window.get("visible") and re.search(rf"\b{re.escape(wanted)}\b", window.get("title", ""), re.I)]
     if len(viewers) != 1:
-        result["errors"] = [f"Ground 需要唯一可见的当前库查看器，实际 {len(viewers)} 个"]
-        return result
+        # 同一库只应有一个可见查看器；多于一个时无法可靠定位"被点击的那个"。
+        others = [w for w in H.list_windows(H.game_pid())
+                  if w.get("visible") and re.search(r"\b(?:DB3K|CWDB)_\d+\b", w.get("title", ""), re.I)]
+        if len(others) == 1:
+            viewers, wanted = others, re.search(r"\b(?:DB3K|CWDB)_\d+\b", others[0]["title"], re.I).group(0)
+        else:
+            result["errors"] = [f"Ground 需要唯一可见的当前库查看器，实际 {len(viewers)} 个（含其它库共 {len(others)} 个）"]
+            return result
     viewer = viewers[0]
+    probe = {**probe, "database": wanted}
+    result["probe"] = probe
+    # 先把类型切到 Ground Unit（该类型的 ID 搜索在现构建里不生效，但切类型会生效），
+    # 否则键盘导航会在上一个用例留下的列表（飞机/舰船/设施）里选行，拿到的 ID
+    # 根本不在 DataGroundUnit 里（R92 实测：选中 2381 = Generic RHIB）。
+    H.send(f"DB_NAVIGATE_ID Ground Unit {probe['id']}", timeout=20)
+    time.sleep(1.5)
     x, y = viewer["rect"]["X"], viewer["rect"]["Y"]
     # Windows 允许前台化的时机受输入焦点影响；短暂重试比直接判红更贴近真实条件，
     # 但重试耗尽后仍然拒绝发送全局输入（安全性不降级）。
@@ -1135,8 +1191,21 @@ def _ground_list_probe(H, probe: dict, exact: dict, previous_html: str | None) -
         result["errors"] = [f"当前库 DataGroundUnit 不存在选中的 ID={selected_id}"]
         return result
     selected = {**probe, "id": int(row[0]), "name": row[1]}
-    text, evidence = _read_viewer_html(H, selected)
-    errors = _db_probe_errors(ins, text, selected, exact, previous_html)
+    # 选中行后详情页是异步重渲染的：必须等到「inspector 报告的就是这条记录」且
+    # 「详情 HTML 不再是上一类型的旧页」才算就绪，否则会把旧页当成新页验收。
+    text, evidence, errors = "", None, ["详情页未就绪"]
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        time.sleep(1.5)
+        current = H.send("DB_INSPECT", timeout=20)
+        if int(current.get("id") or -1) != selected["id"]:
+            continue
+        text, evidence = _read_viewer_html(H, selected)
+        if not text:
+            continue
+        errors = _db_probe_errors(current, text, selected, exact, previous_html)
+        if not errors:
+            break
     result.update(ok=not errors, html=text, errors=errors, evidence=str(evidence), probe=selected)
     return result
 
@@ -1289,14 +1358,25 @@ def _build_adaptation_probe(H, r: Runner, pid: int | None) -> None:
     ② 游戏实际构建号与仓库声明的 GAME_BUILD 一致（引擎哨兵日志）；
     ③ 状态栏/HUD 关键偏移在当前池里确实是中文（POOL_DUMP 导出后核对）。
     另抽 3 个消息日志模板断言已规则化（R31/T5）。
+
+    R92 起注入有两条通道（同一条线程内配合）：
+      - 验证后写入（默认）：先用池类访问器取当前字符串，命中词表才写槽位，
+        日志有「字符串池注入启用」+ `verified-seed wrote`；
+      - 内容键补充：解密后就地改写，日志有 `PoolContent: translated`；
+      - 旧盲写通道（CMO_POOL_MODE=offset 调试口）日志有 pre-populated。
+    判据只看「池里是否真的出现中文」，因此对偏移漂移不敏感。
     """
     name = "L-build-adaptation"
-    title = "R31 游戏构建号一致 + 偏移池注入生效（状态栏中文/日志模板）"
+    title = "R31/R92 游戏构建号一致 + 字符串池注入生效（状态栏中文/日志模板）"
     log = H.GAME / "CMOLocalizer.log"
     tail = _log_this_session(log)
     game_build = (ROOT / "GAME_BUILD").read_text(encoding="utf-8").strip()
 
-    injected = 'Successfully pre-populated' in tail and 'offset injection disabled' not in tail
+    legacy = 'Successfully pre-populated' in tail and 'offset injection disabled' not in tail
+    content = ('PoolContent: 字符串池注入启用' in tail
+               and 'verified-seed wrote' in tail
+               and 'PoolContent: translated' in tail)
+    injected = legacy or content
     sentinel = f'GameBuild: detected game internal build {game_build}' in tail
     warned = 'GameBuild: 警告！' in tail
 
@@ -1318,9 +1398,15 @@ def _build_adaptation_probe(H, r: Runner, pid: int | None) -> None:
                 except ValueError:
                     continue
         sample = {k: want[k] for k in sorted(want)[:12]}
+        values = set(pool.values())
         for off, zh in sample.items():
             got = pool.get(off, "")
-            (pool_hits if got == zh else pool_miss).append(f"{off}:{got!r}≠{zh!r}" if got != zh else str(off))
+            # 内容键注入不依赖偏移：HUD 词条的英文一旦被游戏解密就会被替换成
+            # 同一个中文串，因此「该偏移的值」或「池里出现该译文」都算生效。
+            if got == zh or zh in values:
+                pool_hits.append(str(off))
+            else:
+                pool_miss.append(f"{off}:{got!r}≠{zh!r}")
     else:
         pool_miss.append(f"POOL_DUMP 失败: {dump.get('message') or dump.get('status')}")
 
@@ -1337,7 +1423,8 @@ def _build_adaptation_probe(H, r: Runner, pid: int | None) -> None:
     log_bad = [k for k, (src, need) in patterns.items() if need not in got_out.get(src, "")]
 
     ok = injected and sentinel and not warned and not pool_miss and not log_bad
-    detail = (f"注入={'ok' if injected else 'MISSING'}，构建号哨兵={'ok' if sentinel else 'MISSING'}"
+    mode = '验证后写入' if content else ('偏移盲写' if legacy else '无')
+    detail = (f"注入={mode}，构建号哨兵={'ok' if sentinel else 'MISSING'}"
               f"（声明 {game_build}{'，已告警不一致' if warned else ''}），"
               f"池内中文 {len(pool_hits)}/{len(pool_hits) + len(pool_miss)}"
               f"，日志模板 {len(patterns) - len(log_bad)}/{len(patterns)}")

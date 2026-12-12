@@ -12,7 +12,7 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT = Path(__file__).resolve().parent.parent
 EVIDENCE = ROOT / "evidence/live"
 DOCS = ROOT / "docs"
-GAME = Path("G:/soft/steam/steamapps/common/Command - Modern Operations")
+GAME = Path("D:/SteamLibrary/steamapps/common/Command - Modern Operations")
 
 REQUIRED_SCREENSHOTS = [
     "01_start_menu_wpf.png",

@@ -13,7 +13,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-GAME = Path("G:/soft/steam/steamapps/common/Command - Modern Operations")
+GAME = Path("D:/SteamLibrary/steamapps/common/Command - Modern Operations")
 SCEN = GAME / "Scenarios"
 TAG = re.compile(r"<(ScenTitle|ScenSetting|ScenDate|Complexity|Difficulty)>"
                  r"(.*?)</\1>", re.S)

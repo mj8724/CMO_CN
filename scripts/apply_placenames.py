@@ -21,7 +21,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GAME = Path("G:/soft/steam/steamapps/common/Command - Modern Operations")
+GAME = Path("D:/SteamLibrary/steamapps/common/Command - Modern Operations")
 from placename_translation import (PLACENAME_SETS, PlacenameResolver, load_dictionary,
                                    load_reviewed, translate_items)
 from wwp import load, save

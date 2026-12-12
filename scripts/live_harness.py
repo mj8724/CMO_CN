@@ -21,7 +21,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parent.parent
-GAME = Path(os.environ.get("GAME_DIR", "G:/soft/steam/steamapps/common/Command - Modern Operations"))
+GAME = Path(os.environ.get("GAME_DIR", "D:/SteamLibrary/steamapps/common/Command - Modern Operations"))
 DRIVER = ROOT / "build/GuiDriver.exe"
 CMD_FILE = GAME / "CMOLocalizer_Cmd.txt"
 RES_FILE = GAME / "CMOLocalizer_CmdResult.json"

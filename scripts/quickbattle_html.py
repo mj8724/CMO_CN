@@ -396,7 +396,7 @@ def main() -> int:
                         choices=("work", "hints", "import", "build", "verify"))
     parser.add_argument("--game-dir", type=Path,
                         default=Path(os.environ.get("GAME_DIR")
-                                     or "G:/soft/steam/steamapps/common/Command - Modern Operations"))
+                                     or "D:/SteamLibrary/steamapps/common/Command - Modern Operations"))
     parser.add_argument("--allow-partial", action="store_true",
                         help="verify: report residual English instead of failing")
     parser.add_argument("files", nargs="*", type=Path,

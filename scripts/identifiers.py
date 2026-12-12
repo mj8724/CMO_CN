@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DICT = ROOT / "dict"
-GAME = Path("G:/soft/steam/steamapps/common/Command - Modern Operations")
+GAME = Path("D:/SteamLibrary/steamapps/common/Command - Modern Operations")
 
 SECTION = re.compile(r"^\s*\[(.+?)\]\s*$")
 KEYVAL = re.compile(r"^\s*([A-Za-z_][\w .\-]*?)\s*=")

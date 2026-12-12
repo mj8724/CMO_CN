@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GAME = Path("G:/soft/steam/steamapps/common/Command - Modern Operations")
+GAME = Path("D:/SteamLibrary/steamapps/common/Command - Modern Operations")
 DICT = ROOT / "dict/CMOLocalizer.json"
 PROBE = ROOT / "build/WinProbe.exe"
 BACKUP = Path("/tmp/cmo_bisect_backup.json")

@@ -11,11 +11,11 @@
 
 | 通道 | 适合谁 | 版本 | 下载 |
 |---|---|---|---|
-| **稳定版** | 想安稳玩、不想折腾 | **`4.2.5`**（维护者人工确认） | [安装器](https://github.com/mj8724/CMO_CN/releases/download/v4.2.5/CMO_Chinese_Setup_v4.2.5.exe) · [绿色包](https://github.com/mj8724/CMO_CN/releases/download/v4.2.5/CMO_Chinese_Pack_4.2.5.zip) |
-| **测试版** | 想第一时间拿到最新修复 | **`4.3.1`**（本页登记版本） | [安装器](https://github.com/mj8724/CMO_CN/releases/download/v4.3.1/CMO_Chinese_Setup_v4.3.1.exe) · [绿色包](https://github.com/mj8724/CMO_CN/releases/download/v4.3.1/CMO_Chinese_Pack_4.3.1.zip) |
+| **稳定版** | 想安稳玩、不想折腾 | **`4.4.0`**（维护者人工确认） | [安装器](https://github.com/mj8724/CMO_CN/releases/download/v4.4.0/CMO_Chinese_Setup_v4.4.0.exe) · [绿色包](https://github.com/mj8724/CMO_CN/releases/download/v4.4.0/CMO_Chinese_Pack_4.4.0.zip) |
+| **测试版** | 想第一时间拿到最新修复 | **`4.4.0`**（本页登记版本） | [安装器](https://github.com/mj8724/CMO_CN/releases/download/v4.4.0/CMO_Chinese_Setup_v4.4.0.exe) · [绿色包](https://github.com/mj8724/CMO_CN/releases/download/v4.4.0/CMO_Chinese_Pack_4.4.0.zip) |
 
-> **稳定版**链接固定指向 `v4.2.5`，只有维护者确认新版本稳定后才会提升。
-> **测试版**链接固定指向本页标注的 `v4.3.1`，可能包含尚未充分验证的修复。
+> **稳定版**链接固定指向 `v4.4.0`，只有维护者确认新版本稳定后才会提升。
+> **测试版**链接固定指向本页标注的 `v4.4.0`，可能包含尚未充分验证的修复。
 > 两个下载都绑定明确版本；最近一次发布与全部历史版本见 [Releases](https://github.com/mj8724/CMO_CN/releases)。
 >
 > 不确定选哪个？**选稳定版**。想帮忙验证修复，再用测试版。
@@ -25,10 +25,10 @@
 把 ZIP 解压到独立临时目录（不要先覆盖游戏目录），退出游戏后在该目录运行包内同版本安装器：
 
 ```powershell
-& ".\CMO_Chinese_Setup_v4.3.1.exe" --install "<游戏根目录>" --silent
+& ".\CMO_Chinese_Setup_v4.4.0.exe" --install "<游戏根目录>" --silent
 ```
 
-稳定版绿色包使用它对应的 `CMO_Chinese_Setup_v4.2.5.exe` 执行相同参数；历史 ZIP 若未附安装器，须从同一 tag 另行下载该版本安装器到临时目录，不要混用版本。
+稳定版绿色包使用它对应的 `CMO_Chinese_Setup_v4.4.0.exe` 执行相同参数；历史 ZIP 若未附安装器，须从同一 tag 另行下载该版本安装器到临时目录，不要混用版本。
 安装器统一部署内嵌载荷、合并目标自己的官方 runtime/bindingRedirects、保留首次 `.cmo_bak`/`.orig` 备份与玩家设置，并登记安装状态。
 `--adopt "<游戏根目录>" --silent` 仅登记已有完整载荷，不代替首次 apply；不要改名/覆盖 `Command.exe.config.patch` 或其他旧备份。
 <!-- downloads:end -->
@@ -37,7 +37,7 @@
 
 ## 版本与适配
 
-- **适配的游戏内部版本：`1900.24`** —— 即游戏标题里的 `Command: Modern Operations v1.10 - Build 1900.24`
+- **适配的游戏内部版本：`1900.27`** —— 即游戏标题里的 `Command: Modern Operations v1.10 - Build 1900.27`
   （仓库根目录 `GAME_BUILD` 是它的单一来源，`verify_all` 会校验各处一致）。
 - 本补丁自身的版本号见仓库根目录 `VERSION`：安装包文件名、安装器标题、更新助手提示都会显示它。
 - **游戏每次更新（构建号变化）都可能让本补丁失效**（游戏会重命名内部混淆成员、改动界面文本）。
@@ -136,6 +136,20 @@ python scripts/verify_all.py
 ├── docs/             # 术语表、实测报告与变更记录
 └── evidence/live/    # 实机测试截图
 ```
+
+---
+
+## 许可协议
+
+本仓库自有内容（词典与译文、源码与脚本、文档、自建资产）按
+**[CC BY-NC-SA 4.0](LICENSE)**（知识共享 署名-非商业性使用-相同方式共享 4.0 国际）授权：
+
+- **署名**：转载/修改请注明来源仓库与本协议；
+- **非商业**：不得用于商业目的（本补丁始终免费分发）；
+- **相同方式共享**：衍生作品按相同协议发布。
+
+> 协议**不覆盖**游戏本体及其随游戏分发的文件（版权归 Matrix Games / Command 开发团队），
+> 也不覆盖第三方材料（如 Natural Earth 地名数据）。本补丁不包含游戏本体或任何商业文件。
 
 ---
 

@@ -2,7 +2,7 @@
 # Send a UTF-8 command to the in-process CMOLocalizer command channel and print the JSON result.
 # Usage: scripts/cmocmd.sh "CLICK_MENU 数据库查看器"
 set -euo pipefail
-GAME="G:/soft/steam/steamapps/common/Command - Modern Operations"
+GAME="${GAME_DIR:-D:/SteamLibrary/steamapps/common/Command - Modern Operations}"
 CMD="$1"
 TIMEOUT="${2:-12}"
 

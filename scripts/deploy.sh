@@ -7,7 +7,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GAME="G:/soft/steam/steamapps/common/Command - Modern Operations"
+GAME="${GAME_DIR:-D:/SteamLibrary/steamapps/common/Command - Modern Operations}"
 PY="${PY:-C:/Users/admin/Desktop/ga-admin-portable-windows-amd64-v0.2.29/python/python.exe}"
 ENGINE="$ROOT/build/CMOLocalizer.dll"
 DICTIONARY="$ROOT/dict/CMOLocalizer.json"
@@ -77,6 +77,29 @@ deploy_file "$DICTIONARY" "$GAME/CMOLocalizer.json"
 cp "$ROOT/assets/db_templates/"*.html "$GAME/DB/Templates/"
 cp "$ROOT/assets/placenames/Synoptic.wwp" "$GAME/WW/PlacenameSets/Synoptic/0000_0000.wwp"
 cp "$ROOT/assets/placenames/Cities.wwp" "$GAME/WW/PlacenameSets/Cities/0000_0000.wwp"
+
+# 中文按钮图：引擎启动时从 Symbols\Menu 预加载，游戏更新会把这 28 张图整批换回英文原图
+# （1900.27 实测全部 28 张哈希均与 assets 不一致——工具条退回英文就是这样来的）。
+# 与安装器 DeploySymbolsAndLauncher 同路径、同 .orig 备份语义。
+"$PY" - "$ROOT" "$GAME" <<'PYEOF'
+import pathlib, shutil, sys
+root, game = map(pathlib.Path, sys.argv[1:])
+src = root / "assets/symbols_menu"
+dest = game / "Symbols/Menu"
+if src.is_dir():
+    dest.mkdir(parents=True, exist_ok=True)
+    written = 0
+    for f in sorted(src.glob("*")):
+        if not f.is_file():
+            continue
+        target = dest / f.name
+        orig = target.with_suffix(target.suffix + ".orig")
+        if target.is_file() and not orig.is_file():
+            shutil.copy2(target, orig)
+        shutil.copyfile(f, target)
+        written += 1
+    print(f"deployed: {written} Chinese menu button images -> Symbols/Menu")
+PYEOF
 
 # 快速战斗表单页：游戏直接从 QuickBattle/<条目>/Form.html 读页面丢进 WebBrowser 渲染，
 # 不换文件就只能看到英文原文。先从 dict/quickbattle_html.json 重建，再带 .orig 备份落地。
