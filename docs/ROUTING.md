@@ -308,7 +308,7 @@
 | `scripts/reviewed_map.py` | 校验动态增补结构、坐标与原 WWP/R88 成员的顺序和身份。 |
 | `scripts/test_reviewed_map.py` | 动态词典的成员关联、缩放和无效数据回归。 |
 | `docs/MAP_LABEL_RESTORATIONS.csv` | 补回记录的原文、中文、源身份和位置，可追溯至动态实体与逐级排版。 |
-| `docs/MAP_LABEL_REVIEW_QUEUE.csv` | 待继续核对的原图坐标及各片尚待归属的原图像素数。 |
+| `docs/MAP_LABEL_REVIEW_QUEUE.csv` | 30 张原图的像素归属、待译数量、原图和复核掩码指纹。 |
 | `docs/MAP_TILE_SOURCES.md` | 地图维护源、审核身份、原图与译名证据、词典重建和复核入口。 |
 | `docs/GLOBAL_MAP_LABELS.md` | 地图原图的审核范围、补回口径及尚待核名的记录。 |
 | `scripts/test_release_placenames.py` | 发布侧地名门禁测试（元数据指纹、flags/顺序/坐标篡改必须失败；含 `placename_payload_problems` 入包对账用例，供 `R80-static-placename-payload` 调用） |
