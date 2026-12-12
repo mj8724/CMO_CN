@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net;
@@ -104,15 +105,76 @@ internal static class MapLabelMigrationTests
               Encoding.UTF8.GetBytes(MapLabelOriginalCache.Hash(Encoding.UTF8.GetBytes(entries))+"\n"+entries));
     }
 
+    // Run this test assembly as a stand-in for Command.exe before the engine is installed.
+    private static void WithGameRunning(string game, Action test)
+    {
+        string exe = Path.Combine(game,"Command.exe");
+        Directory.CreateDirectory(game);
+        File.Copy(Assembly.GetExecutingAssembly().Location,exe,true);
+        var start = new ProcessStartInfo(exe,"--wait") {
+            UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true, RedirectStandardOutput=true
+        };
+        using (var process = Process.Start(start))
+        {
+            try
+            {
+                Check(process.StandardOutput.ReadLine()=="ready","Test game did not start");
+                test();
+                Check(!process.HasExited,"The installer terminated the running game");
+            }
+            finally
+            {
+                process.StandardInput.Close();
+                Check(process.WaitForExit(10000),"Test game did not exit");
+            }
+        }
+    }
+
+    private static void CheckLiveUpgrade(string folder, string game, string cache)
+    {
+        string tile = Path.Combine(cache,"6/21/20.png");
+        string dictionary = Path.Combine(game,"CMOLocalizer.json");
+        string receipt = Path.Combine(cache,MapLabelOriginalCache.CurrentMarker);
+        byte[] original = { 1,2,3 };
+        Write(tile,original);
+        WithGameRunning(game,delegate {
+            Install(game);
+            File.AppendAllText(dictionary," ");
+            string[] paths = { dictionary, Path.Combine(game,"CMOLocalizer.dll"), Path.Combine(game,"Command.exe.config"),
+                               CmoPaths.ManifestPath(game), tile, receipt };
+            var before = Array.ConvertAll(paths,MapLabelOriginalCache.FileSha);
+            string error;
+            bool changed = false;
+            Action<string> change = delegate { changed = true; };
+            Check(!InstallerCore.Install(game,change,out error) && error.Contains("游戏"),
+                  "A running R88 installation without a DAT allowed an upgrade");
+            Check(!InstallerCore.Uninstall(game,change,out error) && error.Contains("游戏"),
+                  "A running R88 installation without a DAT allowed an uninstall");
+            Check(InstallerCore.IsGameRunning(game) && !InstallerCore.CloseGame(game,0),
+                  "A close request with no time to exit should leave the test game running");
+            Check(!changed,"A blocked operation changed settings");
+            for (int i=0;i<paths.Length;i++)
+                Check(MapLabelOriginalCache.FileSha(paths[i])==before[i],"A blocked operation changed "+paths[i]);
+        });
+        WithGameRunning(Path.Combine(folder,"other"),delegate {
+            Check(!InstallerCore.IsGameRunning(game),"Another game folder blocked the target");
+            Install(game);
+            Remove(game);
+        });
+        Check(MapLabelOriginalCache.FileSha(tile)==MapLabelOriginalCache.Hash(original),
+              "Retry after closing the target game did not restore the original");
+        File.Delete(tile);
+    }
+
     private static void Run(string folder)
     {
         string game = Path.Combine(folder,"game"), cache = MapLabelOriginalCache.DirectoryFor(game), orig = cache+".orig";
         CmoPaths.LocalDirOverride=Path.Combine(folder,"user-local");
         CmoPaths.RoamingDirOverride=Path.Combine(folder,"user-roaming");
-        Write(Path.Combine(game,"Command.exe"),new byte[]{0});
         Write(Path.Combine(game,"Command.exe.config"),Encoding.UTF8.GetBytes("<configuration><runtime /></configuration>"));
         foreach(string set in new[]{"Cities","Synoptic"})
             Write(Path.Combine(game,"WW","PlacenameSets",set,"0000_0000.wwp"),new byte[4]);
+        CheckLiveUpgrade(folder,game,cache);
         Install(game);
         var images = ColdHttp(game,Path.Combine(folder,"engine","CMOLocalizer.dll"));
         Check(!Directory.Exists(cache) || Directory.GetFiles(cache,"*.png",SearchOption.AllDirectories).Length==0,"Cold HTTP prefilled disk cache");
@@ -178,7 +240,8 @@ internal static class MapLabelMigrationTests
 
     private static int Main(string[] args)
     {
-        try { Run(args[0]); Console.WriteLine("R88 install, real cold HTTP, old DAT migration and cache ownership passed."); return 0; }
+        if (args[0]=="--wait") { Console.WriteLine("ready"); Console.ReadLine(); return 0; }
+        try { Run(args[0]); Console.WriteLine("R88 install, running game guards, real cold HTTP, old DAT migration and cache ownership passed."); return 0; }
         catch(Exception e) { Console.Error.WriteLine(e); return 1; }
     }
 }

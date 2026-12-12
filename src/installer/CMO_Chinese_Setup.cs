@@ -483,16 +483,16 @@ namespace CMOLocalizerInstaller
                         Log("[取消] 目录不可写，用户拒绝提权重试。");
                     }
                 }
-                else if (InstallerCore.IsGameRunning())
+                else if (InstallerCore.IsGameRunning(gp))
                 {
                     DialogResult dr = MessageBox.Show(
-                        "安装失败：目标文件正被运行中的游戏占用。\n\n" + err +
-                        "\n\n是否现在关闭游戏并重试安装？\n（游戏通常有自动存档；未保存的推演进度会丢失）",
+                        "安装未完成。\n\n" + err +
+                        "\n\n请先保存进度。是否请求此目录的游戏正常退出并重试安装？",
                         "游戏正在运行", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                     if (dr == DialogResult.Yes)
                     {
-                        Log("目标文件被游戏占用，用户同意关闭游戏后重试安装。");
-                        if (InstallerCore.CloseGame(30))
+                        Log("用户同意请求此目录的游戏退出后重试安装。");
+                        if (InstallerCore.CloseGame(gp, 30))
                         {
                             ok = InstallerCore.Install(gp, out err);
                         }
@@ -664,51 +664,57 @@ namespace CMOLocalizerInstaller
 
     public static class InstallerCore
     {
-        /// <summary>
-        /// 游戏是否正在运行（Command.exe）。用于判断安装失败是否由“目标 DLL 被
-        /// 已加载映像占用”造成——那种情况下只能让用户先关游戏。
-        /// </summary>
-        public static bool IsGameRunning()
+        // Only the target installation can serve stale tiles into this cache.
+        private static bool CheckTargetGame(string gamePath, bool requestClose)
         {
-            try
+            string target = Path.GetFullPath(Path.Combine(gamePath, "Command.exe"));
+            bool running = false;
+            foreach (Process process in Process.GetProcessesByName("Command"))
             {
-                Process[] ps = Process.GetProcessesByName("Command");
-                bool any = ps != null && ps.Length > 0;
-                if (ps != null) foreach (Process p in ps) { try { p.Dispose(); } catch { } }
-                return any;
+                using (process)
+                {
+                    try
+                    {
+                        if (!MapLabelOriginalCache.Same(process.MainModule.FileName, target)) continue;
+                        running = true;
+                        if (requestClose) process.CloseMainWindow();
+                    }
+                    catch (InvalidOperationException) { } // Exited during enumeration.
+                }
             }
+            return running;
+        }
+
+        private static void RequireMapServerStopped(string gamePath, LegacyMapTransition previousMap)
+        {
+            // R88 also serves tiles without a DAT. Its in-memory index survives replacing the files.
+            if (previousMap == null && !File.Exists(Path.Combine(gamePath, "CMOLocalizer.dll")) &&
+                !File.Exists(Path.Combine(gamePath, "CMOLocalizer.json"))) return;
+            if (CheckTargetGame(gamePath, false))
+                throw new IOException("该目录的游戏仍在运行。请先保存进度并退出游戏，再更新或还原地图缓存。");
+        }
+
+        // UI hint only. The install and uninstall checks above must propagate inspection failures.
+        public static bool IsGameRunning(string gamePath)
+        {
+            try { return CheckTargetGame(gamePath, false); }
             catch { return false; }
         }
 
-        /// <summary>
-        /// 关闭游戏：先礼貌关闭主窗口，超时再强制结束。返回是否已退出。
-        /// 只在用户明确同意后调用（GUI 会弹窗确认）。
-        /// </summary>
-        public static bool CloseGame(int waitSeconds)
+        // Only after confirmation. Leave the game running if it needs the player to save or cancel.
+        public static bool CloseGame(string gamePath, int waitSeconds)
         {
             try
             {
-                foreach (Process p in Process.GetProcessesByName("Command"))
+                if (!CheckTargetGame(gamePath, true)) return true;
+                for (int waited = 0; waited < waitSeconds * 1000; waited += 500)
                 {
-                    try { if (p.MainWindowHandle != IntPtr.Zero) p.CloseMainWindow(); } catch { }
-                    try { p.Dispose(); } catch { }
-                }
-                int waited = 0;
-                while (waited < waitSeconds * 1000)
-                {
-                    if (!IsGameRunning()) return true;
                     System.Threading.Thread.Sleep(500);
-                    waited += 500;
+                    if (!CheckTargetGame(gamePath, false)) return true;
                 }
-                foreach (Process p in Process.GetProcessesByName("Command"))
-                {
-                    try { p.Kill(); } catch { }
-                    try { p.Dispose(); } catch { }
-                }
-                System.Threading.Thread.Sleep(1500);
-                return !IsGameRunning();
             }
             catch { return false; }
+            return false;
         }
 
         /// <summary>
@@ -970,7 +976,7 @@ namespace CMOLocalizerInstaller
             try
             {
                 previousMap = LegacyMapTransition.Open(gamePath);
-                if (previousMap != null) LegacyMapTransition.RequireGameStopped(gamePath);
+                RequireMapServerStopped(gamePath, previousMap);
                 string dllDest = Path.Combine(gamePath, "CMOLocalizer.dll");
                 string jsonDest = Path.Combine(gamePath, "CMOLocalizer.json");
                 string writeErr;
@@ -1494,7 +1500,7 @@ namespace CMOLocalizerInstaller
         {
             using (var previousMap = LegacyMapTransition.Open(gamePath))
             {
-                if (previousMap != null) LegacyMapTransition.RequireGameStopped(gamePath);
+                RequireMapServerStopped(gamePath, previousMap);
                 string dictionary = Path.Combine(gamePath, "CMOLocalizer.json");
                 MapLabelIndex index = null;
                 Func<int,int,int,byte[]> renderUnrecorded = null;

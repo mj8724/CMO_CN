@@ -512,24 +512,6 @@ namespace CMOShared
             }
             RemoveCacheMarkers();
         }
-
-        internal static void RequireGameStopped(string gamePath)
-        {
-            string target = Path.GetFullPath(Path.Combine(gamePath, "Command.exe"));
-            foreach (var process in Process.GetProcessesByName("Command"))
-            {
-                using (process)
-                {
-                    try
-                    {
-                        if (MapLabelOriginalCache.Same(process.MainModule.FileName,target))
-                            throw new IOException("请先关闭当前游戏，再迁移旧地图缓存。");
-                    }
-                    catch (InvalidOperationException) { } // It exited during enumeration.
-                }
-            }
-        }
-
     }
 
     public enum ManifestState { NotInstalled, Ok, Modified }
