@@ -122,6 +122,10 @@ internal static class MapLabelHistorySmoke
         Legacy(jining, "Cities:904", 0, "9/416/191");
         Legacy(HistoryTrace.Draw(map, 10, 833, 383), "Cities:904", 1, "10/833/383");
         Legacy(shandong, "Cities:749", 0, "7/105/50");
+        // A municipality suffix on the reviewed print must not leave the short form visible too.
+        var matsuyama = HistoryTrace.Draw(map, 9, 444, 204);
+        Label(map, matsuyama, 9, 444, 204, "松山市");
+        Legacy(matsuyama, "Cities:2432", 0, "9/444/204");
         var izmit = HistoryTrace.Draw(map, 8, 149, 96);
         Label(map, izmit, 8, 149, 96, "伊兹密特");
         Legacy(izmit, "Cities:3702", 0, "8/149/96");
