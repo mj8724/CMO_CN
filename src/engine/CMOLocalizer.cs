@@ -277,11 +277,6 @@ namespace CMOLocalizer
                 dialogDismissThread.IsBackground = true;
                 dialogDismissThread.Start();
 
-                // 内容键注入（R92）：按游戏已解密的英文原文查词后就地改写译文。
-                // 偏移键注入依赖「跨构建零漂移」，1900.27 实测已漂移，会把中文写到别的槽位并写崩启动。
-                Thread poolThread = new Thread(PoolContentWorker);
-                poolThread.IsBackground = true;
-                poolThread.Start();
             }
             catch (Exception ex)
             {
@@ -348,6 +343,8 @@ namespace CMOLocalizer
         }
 
         private static TcpListener tileListener = null;
+        private static string localLabelUrl;
+        private const string LabelRoot = "warfaresims.slitherine.com/MapTiles/Labels/";
         private const int TILE_CLIENT_TIMEOUT_MS = 1500;
         private const int TILE_WORKERS = 4;
         private const int TILE_QUEUE_CAPACITY = 64;
@@ -417,6 +414,7 @@ namespace CMOLocalizer
                 serverThread.IsBackground = true;
                 serverThread.Name = "CMO Chinese map tiles";
                 serverThread.Start();
+                localLabelUrl = localUrl;
             }
             catch (Exception ex)
             {
@@ -566,8 +564,11 @@ namespace CMOLocalizer
                 uiThread.IsBackground = true;
                 uiThread.Start();
 
-                // 地图端点仍须先写入 URL 偏移；其数据准备不再阻塞界面发现。
+                // R92 只遍历新增的内容。词典与地图端点都已初始化后再开始，避免漏过已读的原版地址。
                 StartLocalTileServer(baseDir);
+                Thread poolThread = new Thread(PoolContentWorker);
+                poolThread.IsBackground = true;
+                poolThread.Start();
 
                 // 池注入要等到游戏的解密类/字段真正就绪：先 500ms 密集重试 2 分钟，
                 // 之后降到 15s 一次但**永不放弃**。报告人那台机器上池注入整体没生效
@@ -936,11 +937,8 @@ namespace CMOLocalizer
 
         private static void PoolContentWorker()
         {
-            // 词典由 HookWorker 装载，这里等它就绪后再决定走哪条路。
-            for (int i = 0; i < 100 && poolTextMap.Count == 0 && !PoolOffsetModeExplicit(); i++)
-            {
-                Thread.Sleep(200);
-            }
+            string skipInject = Environment.GetEnvironmentVariable("CMO_NO_POOL_INJECT");
+            if (!string.IsNullOrEmpty(skipInject) && skipInject != "0") return;
             if (PoolOffsetModeExplicit())
             {
                 Log("PoolContent: CMO_POOL_MODE=offset——沿用旧的盲写偏移通道（仅调试）。");
@@ -1101,6 +1099,12 @@ namespace CMOLocalizer
         /// </summary>
         private static bool TryPoolTranslate(string en, out string zh)
         {
+            // 地图地址由已启动的本地服务提供，不进入普通译文表。只匹配原版标签层的完整基址。
+            if (localLabelUrl != null && (en == "http://" + LabelRoot || en == "https://" + LabelRoot))
+            {
+                zh = localLabelUrl;
+                return true;
+            }
             zh = null;
             if (en.Length < 2 || en.Length > 400) return false;
             if (!poolTextMap.TryGetValue(en, out zh) || string.IsNullOrEmpty(zh)) return false;
