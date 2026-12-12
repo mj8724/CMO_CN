@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GAME = Path("G:/soft/steam/steamapps/common/Command - Modern Operations")
+GAME = Path("D:/SteamLibrary/steamapps/common/Command - Modern Operations")
 DRIVER = ROOT / "build/GuiDriver.exe"
 OUT_DIR = ROOT / "evidence/live/menus"
 OUT_DIR.mkdir(parents=True, exist_ok=True)

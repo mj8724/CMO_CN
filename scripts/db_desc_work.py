@@ -27,7 +27,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GAME = Path("G:/soft/steam/steamapps/common/Command - Modern Operations")
+GAME = Path("D:/SteamLibrary/steamapps/common/Command - Modern Operations")
 DESC = GAME / "DB/Descriptions"
 DICT = ROOT / "dict/CMOLocalizer.json"
 WORK = ROOT / "dict/db_desc_work.json"

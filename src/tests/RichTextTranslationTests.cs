@@ -602,6 +602,31 @@ class RichTextTranslationTests
         {
             Dictionary<string, object> control = (Dictionary<string, object>)item;
             string name = (string)control["controlName"];
+            // WinForms exposes the resource text with LF separators. R91 uses
+            // those keys, including the panel that receives focus on opening.
+            using (Host host = new Host(true))
+            using (RichTextBox box = Rich(name, true, (string)control["rawText"]))
+            {
+                host.Show(box);
+                string before = box.Text;
+                Dictionary<string, string> exact = (Dictionary<string, string>)engine.GetField("exactMap", PrivateStatic).GetValue(null);
+                string expected;
+                if (!exact.TryGetValue(before, out expected)) expected = exact[(string)control["rawText"]];
+                host.Form.ActiveControl = box;
+                box.Focus();
+                Application.DoEvents();
+                Require(box.Focused, name + ": could not focus read-only Hotkeys");
+                Call("TranslateControlTree", host.Form);
+                Require(box.Text == NormalizeLines(expected), name + ": focused Hotkeys differs from the whole-body dictionary");
+                host.FocusSink.Focus();
+                Application.DoEvents();
+                Call("TranslateControlTree", host.Form);
+                Require(box.Text == NormalizeLines(expected), name + ": changing focus changed the translation");
+                Call("HookControlTextChanged", box);
+                box.Focus();
+                box.Text = before;
+                Require(box.Text == NormalizeLines(expected), name + ": focused refresh lost the translation");
+            }
             using (Host host = new Host(true))
             using (RichTextBox box = Rich(name, false, (string)control["rawText"]))
             {

@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 DB = Path(sys.argv[1] if len(sys.argv) > 1 else
-          "G:/soft/steam/steamapps/common/Command - Modern Operations/DB/DB3K_519.db3")
+          "D:/SteamLibrary/steamapps/common/Command - Modern Operations/DB/DB3K_519.db3")
 
 con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
 cur = con.cursor()

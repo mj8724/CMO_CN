@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-DB = Path("G:/soft/steam/steamapps/common/Command - Modern Operations/DB/DB3K_519.db3")
+DB = Path("D:/SteamLibrary/steamapps/common/Command - Modern Operations/DB/DB3K_519.db3")
 needle = sys.argv[1] if len(sys.argv) > 1 else "counter-countermeasures"
 
 con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)

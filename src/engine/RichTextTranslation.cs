@@ -33,9 +33,17 @@ namespace CMOLocalizer
                 && control.Name[11] >= '1' && control.Name[11] <= '8';
         }
 
+        // R91: Hotkeys opens with a read-only help panel already focused.
+        // Keep focused editors and all other focused controls untouched.
+        private static bool AllowsHelpFocus(TextBoxBase box)
+        {
+            return (!box.Focused && !box.ContainsFocus)
+                || (box is RichTextBox && box.ReadOnly && IsHotkeysHelp(box));
+        }
+
         private static bool CanTranslateTextBoxBody(TextBoxBase box)
         {
-            return box != null && !box.IsDisposed && !box.Focused && !box.ContainsFocus
+            return box != null && !box.IsDisposed && AllowsHelpFocus(box)
                 && (box.ReadOnly || (box is RichTextBox
                     && (IsHotkeysHelp(box) || IsKnownStaticHelp((RichTextBox)box, false))));
         }
@@ -70,16 +78,27 @@ namespace CMOLocalizer
                 return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-", "").ToLowerInvariant() == expected;
         }
 
-        private static List<RichTextEdit> FindRichTextEdits(string text, bool shortcutColumn)
+        private static List<RichTextEdit> FindRichTextEdits(string text, bool shortcutColumn, bool readOnly)
         {
             List<RichTextEdit> edits = new List<RichTextEdit>();
-            int lineStart = 0;
-            foreach (Match cell in richTextCells.Matches(text))
+            MatchCollection cells = richTextCells.Matches(text);
+            MatchCollection approved = null;
+            string translatedBody;
+            if (shortcutColumn && readOnly && exactMap.TryGetValue(text, out translatedBody))
             {
+                // R91's reviewed whole-body translation takes priority over
+                // per-cell terms. Keep the original RTF and shortcut layout.
+                approved = richTextCells.Matches(translatedBody);
+                if (approved.Count != cells.Count
+                    || richTextCells.Replace(text, "") != richTextCells.Replace(translatedBody, "")) return edits;
+            }
+            for (int i = 0; i < cells.Count; i++)
+            {
+                Match cell = cells[i];
                 // The first column of a Tab-separated row is a keyboard/mouse
                 // binding. Never send it to the dictionary (Insert is a key).
                 int previousLine = text.LastIndexOf('\n', cell.Index);
-                lineStart = previousLine < 0 ? 0 : previousLine + 1;
+                int lineStart = previousLine < 0 ? 0 : previousLine + 1;
                 int lineEnd = text.IndexOf('\n', cell.Index);
                 if (lineEnd < 0) lineEnd = text.Length;
                 int tab = text.IndexOf('\t', lineStart, lineEnd - lineStart);
@@ -92,8 +111,11 @@ namespace CMOLocalizer
                 if (start == end) continue;
                 string source = text.Substring(start, end - start);
                 if (source.StartsWith("#", StringComparison.Ordinal)) continue; // Literal icon/script examples.
-                string translated = TranslateString(source);
-                if (translated == source) translated = TranslateLoadoutDetailText(source);
+                // A second pass (or a pool-injected panel) is already localized.
+                // Reformatting a Chinese cell would change literals such as 1:1.
+                if (shortcutColumn && ContainsChinese(source)) continue;
+                string translated = approved == null ? TranslateString(source) : approved[i].Value.Trim();
+                if (approved == null && translated == source) translated = TranslateLoadoutDetailText(source);
                 if (translated == source || !ContainsChinese(translated)
                     || translated.IndexOfAny(new char[] { '\t', '\r', '\n' }) >= 0) continue;
                 edits.Add(new RichTextEdit { Start = start, Length = end - start, Text = translated });
@@ -110,7 +132,7 @@ namespace CMOLocalizer
 
         private static bool IsCurrentRichTextBody(RichTextBox box, string expectedText, string staticHelpHash)
         {
-            return !box.IsDisposed && !box.Focused && !box.ContainsFocus && box.Text == expectedText
+            return !box.IsDisposed && AllowsHelpFocus(box) && box.Text == expectedText
                 && (box.ReadOnly || IsHotkeysHelp(box)
                     || (staticHelpHash != null && StaticHelpSourceHash(box) == staticHelpHash));
         }
@@ -127,7 +149,7 @@ namespace CMOLocalizer
             if (!CanTranslateTextBoxBody(box)) return;
             string staticHelpHash = IsKnownStaticHelp(box, false) ? StaticHelpSourceHash(box) : null;
             string expectedText = box.Text;
-            List<RichTextEdit> edits = FindRichTextEdits(expectedText, IsHotkeysHelp(box));
+            List<RichTextEdit> edits = FindRichTextEdits(expectedText, IsHotkeysHelp(box), box.ReadOnly);
             if (edits.Count == 0 || !EnterMutation("RichTextBody")) return;
             bool previousHook = _inControlTextChanged;
             try

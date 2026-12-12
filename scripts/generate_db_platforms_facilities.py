@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import build_dict as B  # noqa: E402
 from verify_release import FUNC_WORDS, PROTECTED  # noqa: E402
 
-DEFAULT_DB = Path("G:/soft/steam/steamapps/common/Command - Modern Operations/DB/DB3K_519.db3")
+DEFAULT_DB = Path("D:/SteamLibrary/steamapps/common/Command - Modern Operations/DB/DB3K_519.db3")
 OUT_FILE = ROOT / "dict/src/db_platforms_facilities.json"
 
 # ==================== 1. 精确特殊条目 ====================

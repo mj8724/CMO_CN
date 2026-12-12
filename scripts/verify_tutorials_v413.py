@@ -38,7 +38,7 @@ STANDARD_HOTKEYS = {
 }
 LOADDOC = re.compile(r"\[LOADDOC\](.*?)\[/LOADDOC\]", re.I)
 MSG_PREFIX = re.compile(r"^(?:[^|]{0,60}\|{3}\s*|\d+\.\s*)", re.I)
-GAME = Path("G:/soft/steam/steamapps/common/Command - Modern Operations")
+GAME = Path("D:/SteamLibrary/steamapps/common/Command - Modern Operations")
 
 
 def load(path: Path):
