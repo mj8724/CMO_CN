@@ -76,8 +76,8 @@ internal static class MapLabelHistoryAudit
                     else throw new InvalidDataException("Invalid historical row: " + line);
                 }
             }
-            // Keep the original transfers and the 23 city/zoom pairs verified in R109.
-            if (contract.Owners.Count != 5129 + 23 || contract.Hosts.Values.Sum(h => h.Required.Count) != 23396 ||
+            // Keep the original transfers and the 35 additional member/zoom pairs verified in R109 and R110.
+            if (contract.Owners.Count != 5129 + 35 || contract.Hosts.Values.Sum(h => h.Required.Count) != 23396 ||
                 contract.Owners.Values.Count(o => o.Reflow.Count > 0) != 32)
                 throw new InvalidDataException("Historical fixture has incomplete membership or ownership.");
             return contract;

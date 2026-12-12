@@ -122,6 +122,15 @@ internal static class MapLabelHistorySmoke
         Legacy(jining, "Cities:904", 0, "9/416/191");
         Legacy(HistoryTrace.Draw(map, 10, 833, 383), "Cities:904", 1, "10/833/383");
         Legacy(shandong, "Cities:749", 0, "7/105/50");
+        var izmit = HistoryTrace.Draw(map, 8, 149, 96);
+        Label(map, izmit, 8, 149, 96, "伊兹密特");
+        Legacy(izmit, "Cities:3702", 0, "8/149/96");
+        Legacy(HistoryTrace.Draw(map, 7, 74, 48), "Cities:3702", 1, "7/74/48");
+        Legacy(HistoryTrace.Draw(map, 10, 597, 384), "Cities:3702", 1, "10/597/384");
+        // The historical town and the new county seat are distinct despite the same caption.
+        var panshan = HistoryTrace.Draw(map, 9, 429, 191);
+        Label(map, panshan, 9, 429, 191, "盘山");
+        Legacy(panshan, "Cities:887", 1, "9/429/191");
         Legacy(HistoryTrace.Draw(map, 8, 203, 89), "Regions:365", 1, "8/203/89");
         Legacy(HistoryTrace.Draw(map, 8, 148, 138), "Regions:497", 1, "8/148/138");
 
